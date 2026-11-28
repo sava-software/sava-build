@@ -509,6 +509,7 @@ Reusable workflows (all use the composite action and the repository variables
 | [build.yml](.github/workflows/build.yml) | `gradlew check` on push. |
 | [publish.yml](.github/workflows/publish.yml) | Check, publish to Maven Central and GitHub Packages, attest build provenance. |
 | [publish-gh.yml](.github/workflows/publish-gh.yml) | Check, publish to GitHub Packages only, attest build provenance. |
+| [release-mutation.yml](.github/workflows/release-mutation.yml) | A pilot, called by json-iterator alone. While a release pull request is open, it runs the release form of the mutation testing (`:hardeningCertifyAll`) on `main`'s head after each push and reports the verdict on that pull request as a commit status named `Mutation testing`. It blocks nothing, and its jobs stay green whichever the verdict is. The caller triggers on the push, on Release Please's `workflow_run` and on `workflow_dispatch`, and grants the job `pull-requests: read` and `statuses: write`. |
 
 Both publishing workflows run only for a tag that is a plain `X.Y.Z` version and, in a
 release-please repository, the version the tagged commit's manifest names (pass `manifest-file`

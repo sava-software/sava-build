@@ -1,0 +1,232 @@
+name: Mutation testing
+
+# A pilot, in one repository since 2026-11-28. It shows on a repository's release pull request
+# whether the release form of its mutation testing passes on the default branch's head: the
+# content a merge of that pull request tags, since release-please adds only its changelog and
+# version files. It reports and blocks nothing. The verdict is a commit status on the pull
+# request's head and never a job's conclusion, so a suite whose record has fallen behind,
+# which an ordinary push may leave (HARDENING.md, Lifecycle), puts no failed check on the
+# default branch's commits.
+#
+# The verdict follows the default branch and not the pull request's own events: release-please
+# leaves the pull request as it is when a push holds nothing it lists (docs, test, build, ci),
+# so a run on pull_request events would keep showing the result of older content. The caller
+# therefore triggers on three events, and this workflow reads which one it was:
+#   push to the default branch            the status turns pending at once ("waiting")
+#   workflow_run of Release Please        the run, after the pull request was refreshed
+#   workflow_dispatch                     the run, on demand
+# README.md, Reusable workflows, has the caller.
+
+permissions:
+  contents: read
+
+on:
+  workflow_call:
+    inputs:
+      task:
+        description: The Gradle task that runs the release form of the mutation testing.
+        required: false
+        type: string
+        default: ":hardeningCertifyAll"
+      timeout-minutes:
+        description: Minutes the task may take before the run is reported as not finished.
+        required: false
+        type: number
+        default: 45
+      release-bot:
+        description: Login of the GitHub App that opens the release pull request.
+        required: false
+        type: string
+        default: "sava-release-please[bot]"
+    secrets:
+      READ_SAVA_PACKAGES:
+        description: Token used to read sava GitHub Packages.
+        required: false
+
+env:
+  STATUS_CONTEXT: Mutation testing
+
+jobs:
+  waiting:
+    name: Mark the release pull request as waiting
+    if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+      statuses: write
+    steps:
+      # A result for the previous head must not stand beside a newer push: the status turns
+      # pending here, seconds after the push, and stays so if Gradle Check or Release Please
+      # fails and the run below never starts.
+      - name: Post the pending status
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          RELEASE_BOT: ${{ inputs.release-bot }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -u
+          heads=$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f base="$DEFAULT_BRANCH" -F per_page=100 --paginate \
+            | jq -r --arg bot "$RELEASE_BOT" --arg repo "$GITHUB_REPOSITORY" \
+                '.[] | select(.user.login == $bot and .head.repo.full_name == $repo and (.head.ref | startswith("release-please--"))) | .head.sha')
+          echo "event=$GITHUB_EVENT_NAME pushed=$GITHUB_SHA release-pull-request-heads=${heads//$'\n'/,}"
+          if [[ -z "$heads" ]]; then
+            echo "::notice::No open release pull request from $RELEASE_BOT: nothing to mark."
+            exit 0
+          fi
+          while read -r head; do
+            gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$head" --silent \
+              -f state=pending -f context="$STATUS_CONTEXT" -f target_url="$RUN_URL" \
+              -f description="Waiting for ${GITHUB_SHA:0:7}: runs after Gradle Check and Release Please"
+          done <<< "$heads"
+
+  report:
+    name: Report on the release pull request
+    # The caller's workflow_run names Release Please, whose own job is skipped unless Gradle
+    # Check passed; a failed or skipped Release Please run starts nothing here.
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      # persist-credentials false: this job's token may post commit statuses, and the task
+      # below runs the build's plugins, tests and their dependencies, which could read a
+      # token that checkout left in the git configuration.
+      - id: setup
+        uses: sava-software/sava-build@main
+        with:
+          default-java-version: ${{ vars.JAVA_VERSION }}
+          jdk-src: ${{ vars.JDK_SRC }}
+          gradle-java-version: ${{ vars.GRADLE_JAVA_VERSION }}
+          persist-credentials: 'false'
+
+      # The first line printed is the pilot's own check of what it assumes: that a
+      # workflow_run of Release Please starts this job, and that the checkout is the default
+      # branch's head. A manual run goes ahead without a release pull request; a run that
+      # follows a push needs one to report on.
+      - id: start
+        name: Find the release pull request
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          RELEASE_BOT: ${{ inputs.release-bot }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -u
+          tested=$(git rev-parse HEAD)
+          branch_head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$DEFAULT_BRANCH" --jq .object.sha)
+          heads=$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f base="$DEFAULT_BRANCH" -F per_page=100 --paginate \
+            | jq -r --arg bot "$RELEASE_BOT" --arg repo "$GITHUB_REPOSITORY" \
+                '.[] | select(.user.login == $bot and .head.repo.full_name == $repo and (.head.ref | startswith("release-please--"))) | .head.sha')
+          echo "event=$GITHUB_EVENT_NAME tested=$tested default-branch-head=$branch_head release-pull-request-heads=${heads//$'\n'/,}"
+          echo "runner: ${ImageOS:-unknown} ${ImageVersion:-unknown}, $(nproc) processors, $(awk '/MemTotal/ {printf "%.0f GB", $2 / 1048576}' /proc/meminfo)"
+          echo "tested=$tested" >> "$GITHUB_OUTPUT"
+          if [[ -z "$heads" && "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
+            echo "::notice::No open release pull request from $RELEASE_BOT: mutation testing is not run."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ -n "$heads" && "$tested" == "$branch_head" ]]; then
+            while read -r head; do
+              gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$head" --silent \
+                -f state=pending -f context="$STATUS_CONTEXT" -f target_url="$RUN_URL" \
+                -f description="Running on ${tested:0:7}"
+            done <<< "$heads"
+          fi
+          echo "run=true" >> "$GITHUB_OUTPUT"
+          echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
+
+      # continue-on-error: the verdict is the commit status and the summary below, and this
+      # job stays green whichever it is. The step's own timeout fails it long before the
+      # job's default limit would cancel the job and skip the report.
+      - id: certify
+        name: Mutation testing
+        if: steps.start.outputs.run == 'true'
+        continue-on-error: true
+        timeout-minutes: ${{ inputs.timeout-minutes }}
+        shell: bash
+        env:
+          TASK: ${{ inputs.task }}
+          SETUP_JAVA_VERSION: ${{ steps.setup.outputs.java-version }}
+          ORG_GRADLE_PROJECT_savaGithubPackagesUsername: ${{ github.actor }}
+          ORG_GRADLE_PROJECT_savaGithubPackagesPassword: ${{ secrets.READ_SAVA_PACKAGES }}
+        run: |
+          set -u
+          ./gradlew --stacktrace -PjavaVersion="$SETUP_JAVA_VERSION" "$TASK" 2>&1 | tee "$RUNNER_TEMP/mutation-testing.log"
+
+      # A result is reported only for the content that is still the default branch's head;
+      # after a newer push the pull request already says it is waiting for that one. A run
+      # cancelled by a newer one reports nothing.
+      - name: Report
+        if: ${{ !cancelled() && steps.start.outputs.run == 'true' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          RELEASE_BOT: ${{ inputs.release-bot }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TASK: ${{ inputs.task }}
+          TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+          TESTED: ${{ steps.start.outputs.tested }}
+          STARTED: ${{ steps.start.outputs.started }}
+          OUTCOME: ${{ steps.certify.outcome }}
+        run: |
+          set -u
+          elapsed=$(( $(date +%s) - STARTED ))
+          took="$(( elapsed / 60 ))m $(( elapsed % 60 ))s"
+          log="$RUNNER_TEMP/mutation-testing.log"
+          if [[ "$OUTCOME" == success ]]; then
+            state=success; verdict=passed
+            description="Passed on ${TESTED:0:7} in $took"
+          elif [[ "$elapsed" -ge $(( TIMEOUT_MINUTES * 60 )) ]]; then
+            state=error; verdict="did not finish"
+            description="Did not finish on ${TESTED:0:7} within $TIMEOUT_MINUTES minutes"
+          elif [[ -e "$log" ]] && grep -qE "^pitest '[^']+': [0-9]+/[0-9]+ detected" "$log"; then
+            state=failure; verdict=failed
+            description="Failed on ${TESTED:0:7} after $took: Details has the suites"
+          else
+            state=error; verdict="stopped before a suite reported"
+            description="Stopped before a suite reported on ${TESTED:0:7}: Details has the error"
+          fi
+          branch_head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$DEFAULT_BRANCH" --jq .object.sha)
+          heads=$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f base="$DEFAULT_BRANCH" -F per_page=100 --paginate \
+            | jq -r --arg bot "$RELEASE_BOT" --arg repo "$GITHUB_REPOSITORY" \
+                '.[] | select(.user.login == $bot and .head.repo.full_name == $repo and (.head.ref | startswith("release-please--"))) | .head.sha')
+          if [[ "$TESTED" != "$branch_head" ]]; then
+            reported="not reported: $DEFAULT_BRANCH has moved to ${branch_head:0:7}"
+          elif [[ -z "$heads" ]]; then
+            reported="not reported: no open release pull request"
+          else
+            while read -r head; do
+              gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$head" --silent \
+                -f state="$state" -f context="$STATUS_CONTEXT" -f target_url="$RUN_URL" \
+                -f description="$description"
+            done <<< "$heads"
+            reported="reported on ${heads//$'\n'/, }"
+          fi
+          echo "verdict=$verdict outcome=$OUTCOME elapsed=${elapsed}s tested=$TESTED default-branch-head=$branch_head $reported"
+          [[ "$state" == success ]] || echo "::warning::Mutation testing $verdict on ${TESTED:0:7} ($took); this job reports and does not fail."
+          {
+            echo "### Mutation testing $verdict"
+            echo
+            echo "- Commit: \`$TESTED\`"
+            echo "- Task: \`$TASK\`, $took"
+            echo "- Release pull request: $reported"
+            echo
+            echo '```'
+            if [[ -e "$log" ]]; then
+              grep -E "^pitest '[^']+': [0-9]+/[0-9]+ detected|^pitest '[^']+': .*(not in the accepted baseline|refuses certification)|hardeningCertify(All)?: |RUN_ERROR|MINION_DIED|^BUILD (SUCCESSFUL|FAILED)|^\* What went wrong" "$log" | cut -c1-400 | head -80 || true
+            else
+              echo "no log: the task did not start"
+            fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
