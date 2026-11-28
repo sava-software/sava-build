@@ -217,8 +217,8 @@ a published artifact; read the loaded coordinates and SHA-256 separately.
 An empty `-PsavaBuildLocalRepo=` clears an inherited override in the consumer setup
 shown below.
 
-An upgrade owes the project's mutation suites once, at the unpushed range's pre-push
-gate, unless the files that changed between the two pins touch neither the PIT task nor
+An upgrade owes every hardened project's mutation suites once, before the bump is pushed, unless
+the files that changed between the two pins touch neither the PIT task nor
 what PIT is given: a release's notes are its commit subjects (and any BREAKING CHANGE
 footer) and rule nothing out, so the record to cite is the compare's file list,
 `gh api 'repos/sava-software/sava-build/compare/<old>...<new>' --jq '.files[].filename'`,
@@ -706,7 +706,7 @@ policy and for every change to one:
    `resolveVerificationTools`, registered by the [hardening feature](#project-plugins) in
    each hardened project, resolves the PIT, ArcMutate and Jazzer artifacts that only the
    mutation and fuzz tasks resolve, so `check` covers them without a campaign; without it a
-   repository first meets an unverified tool artifact at its pre-push mutation gate or a fuzz
+   repository first meets an unverified tool artifact at a mutation run or a fuzz
    run. A repository with no hardened project runs `check` alone. ArcMutate is on that
    classpath only where `arcmutate-licence.txt` is present, so run this step on a licensed
    machine, or the ArcMutate rule goes unexercised until a licensed `pitest<Suite>` gate

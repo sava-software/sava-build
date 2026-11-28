@@ -576,7 +576,7 @@ class HardeningOperationsFunctionalTest {
   }
 
   /**
-   * Whether a Rebase's own observation can stand as the suite's pre-push gate. The Rebase
+   * Whether a Rebase's own observation can stand as the suite's gate for the bump. The Rebase
    * writes the record from its report and returns before the ratchet comparison, so its
    * green build checks nothing. A later direct Verify, with no PIT run in its invocation,
    * must accept that same report while its inputs are unchanged, must still apply the

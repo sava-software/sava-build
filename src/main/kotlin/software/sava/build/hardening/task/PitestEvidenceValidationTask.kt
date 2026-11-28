@@ -1167,7 +1167,8 @@ abstract class PitestEvidenceValidationTask @Inject constructor(objects: org.gra
       "\n  Retry: a fresh run of $pitestTask in a new Gradle invocation replaces this report; " +
         "whether this range owes one is the reachability rule's question (HARDENING.md, " +
         "Lifecycle): a doc or comment edit owes none; code, and any other input PIT is " +
-        "given, owes the suites it can reach, once, at the pre-push gate."
+        "given, owes the suites it can reach at the next gate: a release, or the push of a " +
+        "plugin upgrade that can move what PIT is given. No other push waits on a run."
     if (!recorded.differsOnlyInSource(expected)) {
       val classesMoved = recorded.classesSha256 != expected.classesSha256
       val sourcesMoved = recorded.sourceSha256 != expected.sourceSha256

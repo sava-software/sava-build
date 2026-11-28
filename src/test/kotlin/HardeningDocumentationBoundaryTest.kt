@@ -122,12 +122,17 @@ class HardeningDocumentationBoundaryTest {
   }
 
   @Test
-  fun `the mutation gate runs once per reviewed range and a kept report is keyed to compiled code`() {
+  fun `the mutation suites gate a release and a plugin upgrade but no other push and a kept report is keyed to compiled code`() {
     val compactHardening = hardening.replace(Regex("\\s+"), " ")
     assertTrue(
-      compactHardening.contains("Once, when the work is complete and reviewed, before it is pushed") &&
-          compactHardening.contains("The owed suites run once per unpushed range, on its final content") &&
-          compactHardening.contains("They do not run per commit, per amend or per review round") &&
+      compactHardening.contains("Unless it is a plugin upgrade's (two rows down), a push owes no `pitest<Suite>`, no `qualityGate` and no record upkeep, and a suite that is already red does not hold it") &&
+          compactHardening.contains("what a range owes is paid at the next gate") &&
+          compactHardening.contains("A release owes every suite's, through `hardeningCertify`") &&
+          compactHardening.contains("owes every hardened project's suites once, on the range's final content, before the bump is pushed") &&
+          compactHardening.contains("A suite either gate finds red is fixed first, whichever change left it red") &&
+          compactHardening.contains("No other push owes a mutation run, a `qualityGate` or a record update, or waits on a suite that is already red") &&
+          compactHardening.contains("The suites do not run per commit, per amend or per review round") &&
+          compactHardening.contains("Between releases a run is a tool, never a duty") &&
           compactHardening.contains("The evidence is keyed to the compiled code and to every other input PIT is given; when Java source text is the only one that moved and every class came out byte-identical, no run is owed") &&
           compactHardening.contains("The dedicated fork options (heap sizes, assertions, debugging, the bootstrap classpath) reach the master alone") &&
           compactHardening.contains("a kept report proves the range owes that suite nothing, a refusal proves nothing by itself") &&
@@ -139,14 +144,17 @@ class HardeningDocumentationBoundaryTest {
           compactHardening.contains("A tag is part of its row") &&
           compactHardening.contains("(casebook: the gate that ran on every amend)") &&
           compactHardening.contains("Verification is tiered by cost and by stage"),
-      "the pre-push gate and the kept-report rule must be stated with their limits",
+      "the two gates and the kept-report rule must be stated with their limits",
     )
     val template = hardening.substringAfter("## Agent instructions template")
       .lineSequence().filter { it.startsWith(">") }.joinToString(" ") { it.removePrefix("> ").trim() }
     assertTrue(
-      template.contains("The mutation suites are a final gate, run once per unpushed range") &&
-          template.contains("Never per commit, amend or review round") &&
-          template.contains("A change the gate forced owes it again by the same reachability rule") &&
+      template.contains("a push needs `check`. Unless it bumps sava-build (next bullet) it owes no `pitest<Suite>`, no `qualityGate` and no record upkeep, and an already-red suite does not hold it") &&
+          template.contains("No suite runs per commit, amend or review round") &&
+          template.contains("The suites are a gate twice") &&
+          template.contains("every `pitest<Suite>` once before the push of a sava-build bump, unless the files changed between the two pins touch neither the PIT task nor what PIT is given. A suite either gate finds red is fixed first, whichever change left it red") &&
+          template.contains("A change a gate forced goes back through review as a delta and owes the gate again for the suites it can reach") &&
+          template.contains("Between releases a mutation run is a tool, never a duty") &&
           template.contains("it keeps its report while only recompiled Java sources changed") &&
           template.contains("proves that suite is owed nothing") &&
           template.contains("`# line` tags are review metadata that belong to their row"),
