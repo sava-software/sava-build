@@ -8,12 +8,13 @@ name: Mutation testing
 # which an ordinary push may leave (HARDENING.md, Lifecycle), puts no failed check on the
 # default branch's commits.
 #
-# The verdict follows the default branch and not the pull request's own events: release-please
-# leaves the pull request as it is when a push holds nothing it lists (docs, test, build, ci),
-# so a run on pull_request events would keep showing the result of older content. The caller
-# therefore triggers on three events, and this workflow reads which one it was:
+# The verdict follows the default branch and not the pull request's own events: after a push
+# that holds nothing release-please lists (docs, test, build, ci) it rewrites the pull request
+# only if its own files would change, as the changelog's date does on a new day. On any other
+# such push a run on pull_request events would keep showing the result of older content. The
+# caller therefore triggers on three events, and this workflow reads which one it was:
 #   push to the default branch            the status turns pending at once ("waiting")
-#   workflow_run of Release Please        the run, after the pull request was refreshed
+#   workflow_run of Release Please        the run, once Release Please has had its turn
 #   workflow_dispatch                     the run, on demand
 # README.md, Reusable workflows, has the caller.
 
@@ -184,13 +185,23 @@ jobs:
           elapsed=$(( $(date +%s) - STARTED ))
           took="$(( elapsed / 60 ))m $(( elapsed % 60 ))s"
           log="$RUNNER_TEMP/mutation-testing.log"
+          logged() { [[ -e "$log" ]] && grep -qE "$1" "$log"; }
           if [[ "$OUTCOME" == success ]]; then
             state=success; verdict=passed
             description="Passed on ${TESTED:0:7} in $took"
           elif [[ "$elapsed" -ge $(( TIMEOUT_MINUTES * 60 )) ]]; then
             state=error; verdict="did not finish"
             description="Did not finish on ${TESTED:0:7} within $TIMEOUT_MINUTES minutes"
-          elif [[ -e "$log" ]] && grep -qE "^pitest '[^']+': [0-9]+/[0-9]+ detected" "$log"; then
+          # A PIT report the plugin refuses as evidence (a memory error, a run error, an
+          # unfinished mutant, a malformed row) says the run did not complete, not that a
+          # test missed a mutant; a missed mutant or an unaudited timeout beside it in the
+          # same log is still a failure. Read before the next test: the suites ahead of the
+          # refused one have reported by then.
+          elif logged "not valid completed evidence|malformed CSV row" &&
+              ! logged "not in the accepted baseline|refuses certification"; then
+            state=error; verdict="gave no valid result"
+            description="No valid result on ${TESTED:0:7} after $took: Details has the reason"
+          elif logged "^pitest '[^']+': [0-9]+/[0-9]+ detected"; then
             state=failure; verdict=failed
             description="Failed on ${TESTED:0:7} after $took: Details has the suites"
           else
@@ -224,7 +235,19 @@ jobs:
             echo
             echo '```'
             if [[ -e "$log" ]]; then
-              grep -E "^pitest '[^']+': [0-9]+/[0-9]+ detected|^pitest '[^']+': .*(not in the accepted baseline|refuses certification)|hardeningCertify(All)?: |RUN_ERROR|MINION_DIED|^BUILD (SUCCESSFUL|FAILED)|^\* What went wrong" "$log" | cut -c1-400 | head -80 || true
+              # Each suite's result line, the plugin's own closing lines, and what Gradle
+              # prints under "What went wrong", which is where a refusal names its mutants.
+              awk '
+                /^\* What went wrong:/ { reason = 12; more = 0 }
+                reason > 0 {
+                  if ($0 == "") { reason = 0 } else { print substr($0, 1, 400); more = (--reason == 0) }
+                  next
+                }
+                more { more = 0; if ($0 != "") print "  (more in the job log)" }
+                /^pitest .*: [0-9]+\/[0-9]+ detected/ ||
+                /^(:[^ ]+:)?hardeningCertify(All)?: / ||
+                /^BUILD (SUCCESSFUL|FAILED)/ { print substr($0, 1, 400) }
+              ' "$log" | head -80 || true
             else
               echo "no log: the task did not start"
             fi
