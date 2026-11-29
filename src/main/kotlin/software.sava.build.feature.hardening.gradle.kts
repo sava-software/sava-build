@@ -7033,7 +7033,11 @@ tasks.register("hardeningInit") {
         |  5. run ./gradlew $initTemplateTaskPath and copy the printed agent-instructions
         |       block into AGENTS.md, keeping repository-specific facts outside it;
         |       nothing checks the copy, so re-copy it when the printed block changes
-        |  6. decide who owns the pre-release $initCertifyTaskPath run, and record it in AGENTS.md
+        |  6. a release waits for the pre-release $initCertifyTaskPath run to pass, and for every
+        |       other hardened project's (:hardeningCertifyAll covers this Gradle root); only where
+        |       the owner states that nobody else consumes this repo's releases, record that in
+        |       AGENTS.md and the owner decides each time; those runs are local, and no CI workflow
+        |       runs a mutation suite, even to report
         |  7. fuzz targets with a seedCorpus get a generated replay test automatically;
         |       document seed provenance in a README next to (never inside) the corpus dir
         |  8. own an explicit local $initFuzzAllTaskPath -PmaxFuzzTime=<seconds> -PmaxParallelFuzzTargets=<count> release budget;

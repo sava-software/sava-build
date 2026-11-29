@@ -129,10 +129,21 @@ class HardeningDocumentationBoundaryTest {
           compactHardening.contains("what a range owes is paid at the next gate") &&
           compactHardening.contains("A release owes every suite's, through `hardeningCertify`") &&
           compactHardening.contains("owes every hardened project's suites once, on the range's final content, before the bump is pushed") &&
-          compactHardening.contains("A suite either gate finds red is fixed first, whichever change left it red") &&
+          compactHardening.contains("A suite the upgrade's run finds red is fixed before the bump is pushed, whichever change left it red") &&
           compactHardening.contains("No other push owes a mutation run, a `qualityGate` or a record update, or waits on a suite that is already red") &&
-          compactHardening.contains("The suites do not run per commit, per amend or per review round") &&
-          compactHardening.contains("Between releases a run is a tool, never a duty") &&
+          compactHardening.contains("No suite is owed per commit, per amend or per review round") &&
+          compactHardening.contains("It is expected after writing or rewriting logic whose wrong answer is silent, and after a bug fix. A wrong answer is silent when") &&
+          compactHardening.contains("The run therefore cannot show that the new test pins the fix; the regression test that failed against the unfixed code shows that") &&
+          compactHardening.contains("A wrong answer is silent when it is a wrong value or a wrong decision that raises nothing") &&
+          compactHardening.contains("After a bug fix read the unkilled mutants the run lists on the fixed lines: each is a change that none of that suite's tests caught in that run, and a test the suite does not select was never asked") &&
+          compactHardening.contains("For a killed mutant PIT's report names only the first test that caught it in that run") &&
+          compactHardening.contains("| Before a release. Only `hardeningCertify` may be left until after the release") &&
+          compactHardening.contains("`hardeningCertify` on every module, run locally; `verificationKeyStatus` from the root") &&
+          compactHardening.contains("Elsewhere it is optional. It never holds a push.") &&
+          compactHardening.contains("Both gates are local runs, and no workflow runs a mutation suite, to gate or only to report: CI on a push stays on `check`") &&
+          compactHardening.contains("the release waits for the gate to pass, a suite it finds red being fixed first, unless the repository's notes say that only its owner consumes what it releases") &&
+          compactHardening.contains("There the owner decides at each release whether it waits, and a failure the gate finds after the release is fixed in a patch release") &&
+          compactHardening.contains("Notes that say nothing leave the release waiting") &&
           compactHardening.contains("The evidence is keyed to the compiled code and to every other input PIT is given; when Java source text is the only one that moved and every class came out byte-identical, no run is owed") &&
           compactHardening.contains("The dedicated fork options (heap sizes, assertions, debugging, the bootstrap classpath) reach the master alone") &&
           compactHardening.contains("a kept report proves the range owes that suite nothing, a refusal proves nothing by itself") &&
@@ -150,18 +161,24 @@ class HardeningDocumentationBoundaryTest {
       .lineSequence().filter { it.startsWith(">") }.joinToString(" ") { it.removePrefix("> ").trim() }
     assertTrue(
       template.contains("a push needs `check`. Unless it bumps sava-build (next bullet) it owes no `pitest<Suite>`, no `qualityGate` and no record upkeep, and an already-red suite does not hold it") &&
-          template.contains("No suite runs per commit, amend or review round") &&
-          template.contains("The suites are a gate twice") &&
-          template.contains("every `pitest<Suite>` once before the push of a sava-build bump, unless the files changed between the two pins touch neither the PIT task nor what PIT is given. A suite either gate finds red is fixed first, whichever change left it red") &&
+          template.contains("No suite is owed per commit, amend or review round") &&
+          template.contains("No CI workflow runs a mutation suite, even to report. The suites are a gate twice, both local") &&
+          template.contains("which must pass first unless this repo's notes say only its owner consumes its releases; the owner may then release first, and a failure gets a patch release") &&
+          template.contains("every `pitest<Suite>` once before the push of a sava-build bump, unless the files changed between the two pins touch neither the PIT task nor what PIT is given; a suite that run finds red is fixed before the push, whichever change left it red") &&
           template.contains("A change a gate forced goes back through review as a delta and owes the gate again for the suites it can reach") &&
-          template.contains("Between releases a mutation run is a tool, never a duty") &&
+          template.contains("is a tool for writing tests: read it for what that suite's tests miss in the code just written or fixed") &&
+          template.contains("It is expected after writing or rewriting logic whose wrong answer is silent, and after a bug fix to see what they miss in the fix; elsewhere it is optional. It never holds a push.") &&
           template.contains("it keeps its report while only recompiled Java sources changed") &&
           template.contains("proves that suite is owed nothing") &&
           template.contains("`# line` tags are review metadata that belong to their row"),
       "the agent template must carry the gate rule:\n$template",
     )
     val casebook = savaBuildRootFile("HARDENING_CASEBOOK.md").readText()
-    assertTrue(casebook.contains("## The gate that ran on every amend"), "the cited casebook entry must exist")
+    assertTrue(
+      casebook.contains("## The gate that ran on every amend") &&
+          casebook.contains("*no mutation suite is owed per commit, amend or review round*"),
+      "the cited casebook entry must exist and state the rule as the guide does",
+    )
   }
 
   @Test

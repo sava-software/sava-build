@@ -2089,7 +2089,7 @@ demand. Every other input stays exact, licensed suites stay on the source rule b
 ArcMutate's `@Generated` filter reads source text, and the hand-edited tag became a rule
 of its own: a tag is part of its row.
 
-Rules: *the mutation suites never run per commit, amend or review round*; *the
+Rules: *no mutation suite is owed per commit, amend or review round*; *the
 evidence is keyed to the compiled code, and a kept report needs the
 recompile to vouch for it*; *a tag is part of its row*.
 

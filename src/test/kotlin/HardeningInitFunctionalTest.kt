@@ -127,6 +127,7 @@ class HardeningInitFunctionalTest {
           first.output.contains("./gradlew :pitest<Suite>TimeoutAuditInit") &&
           first.output.contains("./gradlew :hardeningAgentTemplate") &&
           first.output.contains("pre-release :hardeningCertify run") &&
+          first.output.contains("other hardened project's (:hardeningCertifyAll covers this Gradle root)") &&
           first.output.contains("local :fuzzAll -PmaxFuzzTime") &&
           first.output.contains("nothing checks the copy") &&
           !first.output.contains("hardeningAgentTemplateDiff"),

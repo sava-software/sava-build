@@ -56,9 +56,9 @@ owes — not habit in either direction:
 | When | Command | What it proves |
 |---|---|---|
 | While working, up to and including the push | the module's `test` (or `--tests` for the touched classes); the project's `check` before the push | The change works. Unless it is a plugin upgrade's (two rows down), a push owes no `pitest<Suite>`, no `qualityGate` and no record upkeep, and a suite that is already red does not hold it. |
-| Between releases, when it pays: after a substantial piece of work | `pitest<Suite> -PmutateOnly=<class-globs> -PnoMutationHistory` over the classes the work touched, in the background | Which checks that refuse something, and which lines, no test holds yet. The answer is tests; the run skips the ratchet and supports no record decision. |
+| While working: expected after writing or rewriting logic whose wrong answer is silent and after a bug fix, optional elsewhere (below) | `pitest<Suite> -PmutateOnly=<class-globs> -PnoMutationHistory` over the classes being worked on | What that suite's tests do not catch yet in the code just written or fixed. The answer is tests. The run never holds a push; it skips the ratchet and supports no record decision. |
 | Before the push of a plugin upgrade, unless the files that changed between the two pins touch neither the PIT task nor what PIT is given (the reachability rule below) | every `pitest<Suite>` of every hardened project, once | Every suite passes under the new plugin. One that run finds red is fixed before the push, whichever change left it red. |
-| Before a release | `hardeningCertify` on every module; `verificationKeyStatus` from the root where a dependency verification policy is committed; an explicit local `fuzzAll -PmaxFuzzTime=<seconds> -PmaxParallelFuzzTargets=<count>` campaign when fuzz targets exist; JMH A/B vs the previous release where the project has a benchmarked performance contract | Every mutation result was freshly observed and provenance-bound; no key the policy trusts for every version has been revoked (README, Key status); nothing regressed anywhere; configured fuzz boundaries did not crash; applicable performance contracts did not regress. |
+| Before a release. Only `hardeningCertify` may be left until after the release, and only where the repository's notes say that only its owner consumes its releases and the owner so decides (below) | `hardeningCertify` on every module, run locally; `verificationKeyStatus` from the root where a dependency verification policy is committed; an explicit local `fuzzAll -PmaxFuzzTime=<seconds> -PmaxParallelFuzzTargets=<count>` campaign when fuzz targets exist; JMH A/B vs the previous release where the project has a benchmarked performance contract | Every mutation result was freshly observed and provenance-bound; no key the policy trusts for every version has been revoked (README, Key status); nothing regressed anywhere; configured fuzz boundaries did not crash; applicable performance contracts did not regress. |
 
 A release command without provenance is not durable evidence. Record the repository
 commit and clean-tree state, exact selectors and options, exit result, retained-log
@@ -339,29 +339,47 @@ unscoped and ending in its baseline verification, and two things owe one. A
 release owes every suite's, through `hardeningCertify`. A plugin upgrade
 that can move what PIT is given (the plugin-upgrade
 bullet above) owes every hardened project's suites once, on the range's final
-content, before the bump is pushed. A suite either gate finds red is fixed
-first, whichever change left it red: an upgrade's run can say what the
-upgrade changed only against a current record. No other push owes a mutation run, a
+content, before the bump is pushed. A suite the upgrade's run finds red is
+fixed before the bump is pushed, whichever change left it red: that run can
+say what the upgrade changed only against a current record. No other push owes a mutation run, a
 `qualityGate` or a record update, or waits on a suite that is already red:
-between gates a suite's committed record may fall behind the code. The suites
-do not run per commit, per amend or per review round *(casebook: the gate
+between gates a suite's committed record may fall behind the code. No suite
+is owed per commit, per amend or per review round *(casebook: the gate
 that ran on every amend)*.
-Between releases a run is a tool, never a duty: after a substantial piece of
-work, `pitest<Suite> -PmutateOnly=<class-globs> -PnoMutationHistory` over the
-classes it touched, in the background, read for survivors on checks that
-refuse something and for untested lines, and answered with tests. That run
+At a gate or between gates a scoped run is a tool for writing tests:
+`pitest<Suite> -PmutateOnly=<class-globs> -PnoMutationHistory` over the
+classes being worked on, read for what that suite's tests do not catch in the
+code just written or fixed and answered with tests. It is expected after writing or
+rewriting logic whose wrong answer is silent, and after a bug fix. A wrong
+answer is silent when it is a wrong value or a wrong decision that raises
+nothing, so a test can run every line without checking the result. After a
+bug fix read the unkilled mutants the run lists on the fixed lines: each is a
+change that none of that suite's tests caught in that run, and a test the
+suite does not select was never asked (kills come only from `targetTests`).
+An empty listing does not say that every mutant on those lines was killed: a
+mutant that timed out, for one, has no row of its own, and the summary line
+counts it.
+For a killed mutant PIT's report names only the first test that caught it in
+that run, because PIT stops at the first kill, and no mutant has to be the bug
+that was fixed. The run
+therefore cannot show that the new test pins the fix; the regression test
+that failed against the unfixed code shows that (below, a mutant is a
+question, not a specification). Elsewhere it is optional. It never holds a
+push. That run
 skips the ratchet and every writer refuses its report, so it settles nothing
 about the record. A change a gate forces goes back through review as a delta,
 and that delta owes the gate again by the same reachability rule; a direct
 verify that keeps the report proves it does not. Both failure modes waste
 something real: per-change and per-push gates turn an inner loop into a queue,
 and never running the gate hides what only surfaces there (`TIMED_OUT` flips
-under load, cross-module callers). The release gate runs before anything is
-released — that is the requirement; *where* is a cost decision. Wire it into
-the release workflow if the runners can afford serialized PIT; otherwise the
-release checklist owns a local run. CI on a push stays on `check` either way.
-Either is fine deliberately chosen; the failure mode is a repo where nobody
-owns it.
+under load, cross-module callers). Both gates are local runs, and no workflow
+runs a mutation suite, to gate or only to report: CI on a push stays on `check`. Every
+release owes its gate, and the release waits for the gate to pass, a suite it
+finds red being fixed first, unless the repository's notes say that only its
+owner consumes what it releases. There the owner decides at each release
+whether it waits, and a failure the gate finds after the release is fixed in a
+patch release. Notes that say nothing leave the release waiting: silence is
+not evidence that nobody else consumes it.
 
 ## Making the loop faster
 
@@ -2784,10 +2802,11 @@ Java toolchain, and the generated replay/support sources require Java 17+.
 5. Add the agent-instructions block below to the repo's `AGENTS.md`. Run the task on
    exactly one project that applies the plugin (`./gradlew :module:hardeningAgentTemplate`,
    or `./gradlew :hardeningAgentTemplate` when the root project owns hardening) to
-   print the block carried by the installed plugin. Then decide who owns the pre-release
-   `hardeningCertify` run: wire it into CI if the runners can afford it, otherwise
-   record it as a release-checklist item run locally (see the lifecycle
-   section) — and say which in `AGENTS.md`.
+   print the block carried by the installed plugin. A release waits for the pre-release
+   `hardeningCertify` run to pass (the lifecycle section). Only where the owner states
+   that nobody else consumes what this repository releases, record that in `AGENTS.md`,
+   outside the block: the owner then decides at each release whether it waits. The run
+   is local either way.
 6. `hardeningInit` has already added `.pitest-history/` to `.gitignore`; leave that
    machine-local PIT-history and fuzz-campaign state boundary in place whether or not
    this repo is licensed. Git-ignored scratch sources (`Integ.java` drivers) go to a
@@ -2816,9 +2835,9 @@ Java toolchain, and the generated replay/support sources require Java 17+.
 Copy the block printed by `./gradlew :module:hardeningAgentTemplate` (or
 `./gradlew :hardeningAgentTemplate` when the root project owns hardening) into the
 repo's `AGENTS.md`, keeping its start and end comment lines so the copy can be found
-and replaced on a later upgrade. Put repository-specific facts (suite roster, who runs
-`hardeningCertify`, fuzz budgets, module notes) outside that block. The block is short
-by design: it lists what an agent must do and where the reasons live. Nothing checks
+and replaced on a later upgrade. Put repository-specific facts (suite roster, whether
+only its owner consumes its releases, fuzz budgets, module notes) outside that block. The
+block is short by design: it lists what an agent must do and where the reasons live. Nothing checks
 the copy — a stale block costs a wrong instruction, not a red build — so re-copy it
 when the printed block changes, and read HARDENING.md, not the block, when a rule
 needs its argument. An unqualified task name can select every hardening project in a
@@ -2830,23 +2849,24 @@ the task prints it unquoted between `<!-- hardening-template block:start -->` an
 
 > - Work with the module's `test` task; a push needs `check`. Unless it bumps sava-build
 >   (next bullet) it owes no `pitest<Suite>`, no `qualityGate` and no record upkeep, and an
->   already-red suite does not hold it. No suite runs per commit, amend or review round.
-> - The suites are a gate twice. Before a release: `hardeningCertify` (or
->   `:hardeningCertifyAll`), which re-runs every suite, and `fuzzAll`; this repo's notes
->   assign the owner. And every `pitest<Suite>` once before the push of a sava-build bump,
->   unless the files changed between the two pins touch neither the PIT task nor what PIT is
->   given. A suite either gate finds red is fixed first, whichever change left it red. A
->   change a gate forced goes back through review as a delta and owes the gate again for the
->   suites it can reach (HARDENING.md, Lifecycle).
+>   already-red suite does not hold it. No suite is owed per commit, amend or review round.
+> - No CI workflow runs a mutation suite, even to report. The suites are a gate twice, both
+>   local. At a release: `hardeningCertify` (or `:hardeningCertifyAll`), which must pass
+>   first unless this repo's notes say only its owner consumes its releases; the owner may
+>   then release first, and a failure gets a patch release. And every `pitest<Suite>` once
+>   before the push of a sava-build bump, unless the files changed between the two pins touch
+>   neither the PIT task nor what PIT is given; a suite that run finds red is fixed before
+>   the push, whichever change left it red. A change a gate forced goes back through review
+>   as a delta and owes the gate again for the suites it can reach (HARDENING.md, Lifecycle).
 > - `pitest<Suite>Verify` answers one way: it keeps its report while only recompiled Java
 >   sources changed and every recompiled class is byte-identical, which proves that suite is
->   owed nothing; a refusal (a moved line, a resource, a build script, `src/main/java` under
->   ArcMutate) names its cause and proves nothing by itself.
-> - Between releases a mutation run is a tool, never a duty: `pitest<Suite>` with
->   `-PmutateOnly=<class-globs>` and `-PnoMutationHistory` over the classes a piece of work
->   touched, read for survivors and answered with tests. At a gate the same scope iterates
->   on one cluster of unkilled mutants. Before any record decision, re-run unscoped with
->   `-PnoMutationHistory`: a scoped or `[history]` report supports none.
+>   owed nothing; a refusal names its cause and proves nothing by itself.
+> - A scoped mutation run, `pitest<Suite> -PmutateOnly=<class-globs> -PnoMutationHistory`
+>   over the classes being worked on, is a tool for writing tests: read it for what that
+>   suite's tests miss in the code just written or fixed. It is expected after writing or
+>   rewriting logic whose wrong answer is silent, and after a bug fix to see what they miss
+>   in the fix; elsewhere it is optional. It never holds a push. Before any record decision,
+>   re-run unscoped with `-PnoMutationHistory`: scoped and `[history]` reports support none.
 > - An unkilled mutant has three outcomes: kill it with a test that asserts the
 >   property it breaks, refactor it out of existence, or accept it with a written
 >   reason in `config/pitest/README.md` and a family label on the row. Refreshes seed
@@ -2862,10 +2882,9 @@ the task prints it unquoted between `<!-- hardening-template block:start -->` an
 >   reviewed complete rewrite, and `pitest<Suite>BaselineRebase` follows a PIT,
 >   PIT-plugin/tool-artifact, ArcMutate-base, or certificate change. Never hand-edit
 >   baseline rows or provenance stamps.
-> - Baseline keys are line-less (`class,method,mutator,STATUS`); `# line` tags are
->   review metadata that belong to their row: `BaselineRetag` refreshes them, a hand
->   edit is a hand-edited row. Identical rows are sibling mutants and the comparison
->   is a multiset: never hand-dedupe.
+> - Baseline keys are line-less (`class,method,mutator,STATUS`); `# line` tags are review
+>   metadata that belong to their row: a hand edit is a hand-edited row. Identical rows are
+>   sibling mutants and the comparison is a multiset: never hand-dedupe.
 > - `config/pitest/README.md` holds the arguments in force, each updated in place and
 >   never appended to as a pass report: a family's members, reason, oracle and the
 >   condition that invalidates it; an audited timeout's cause. The totals the build prints
