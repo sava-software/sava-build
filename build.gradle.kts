@@ -248,6 +248,11 @@ dependencies {
   compileOnly(libs.jmh.gradle.plugin) { isTransitive = false }
   // https://github.com/gradlex-org/java-module-dependencies
   implementation(libs.gradlex.java.module.dependencies)
+  // https://github.com/autonomousapps/dependency-analysis-gradle-plugin
+  // A constraint, not a dependency: the published module puts nothing of the plugin on a
+  // consumer's settings classpath, and a consumer that declares the plugin there without a
+  // version gets the one the fixtures test, so no consumer keeps a copy of it.
+  constraints { implementation(libs.dependency.analysis.gradle.plugin) }
   // https://github.com/gradlex-org/java-module-testing
   implementation("org.gradlex:java-module-testing:1.8.1")
   // https://github.com/gradlex-org/jvm-dependency-conflict-resolution

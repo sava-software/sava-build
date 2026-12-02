@@ -10,8 +10,8 @@ import java.io.File
  *  - module c, where asked for, requires a and never uses it.
  *
  * The ways a build declares the plugin are the README's (Dependency analysis), read from its
- * text with the tested version in the placeholder, so a recipe the README prints is one that ran
- * and a reworded recipe is the tested one.
+ * text, so a recipe the README prints is one that ran and a reworded recipe is the tested one.
+ * The recipes name no version: the published module's constraint supplies it.
  */
 class DependencyAnalysisFixture(private val dir: File) {
 
@@ -20,7 +20,7 @@ class DependencyAnalysisFixture(private val dir: File) {
     /** Nothing: the plugin is neither resolved nor applied. */
     NONE,
 
-    /** The README's line in the settings plugins block. */
+    /** The README's on-demand declarations without their conditions. */
     ALWAYS,
 
     /** The README's buildscript block and conditional application, keyed by -PdependencyAudit. */
@@ -34,7 +34,7 @@ class DependencyAnalysisFixture(private val dir: File) {
     /** The switch of the README's on-demand form. */
     const val AUDIT = "-PdependencyAudit"
 
-    /** The version sava-build is tested against, from the catalog. */
+    /** The version sava-build is tested against, from the catalog, which the published module's constraint names. */
     val version: String = savaBuildTestVersion("dependency-analysis-gradle-plugin")
 
     private val section: String = savaBuildRootFile("README.md").readText()
@@ -42,7 +42,7 @@ class DependencyAnalysisFixture(private val dir: File) {
       .substringBefore("\n## ")
       .also { check(it.isNotEmpty()) { "README.md has no '### Dependency analysis' section" } }
 
-    /** The section's one kotlin block that contains [needle], with the tested version in its placeholder. */
+    /** The section's one kotlin block that contains [needle]. */
     fun recipe(needle: String): String {
       val blocks = Regex("```kotlin\\n([\\s\\S]*?)```").findAll(section)
         .map { it.groupValues[1] }.filter { needle in it }.toList()
@@ -50,23 +50,34 @@ class DependencyAnalysisFixture(private val dir: File) {
         "expected one kotlin block with '$needle' in the README's Dependency analysis section, found ${blocks.size}"
       }
       val text = blocks.single()
-      // A recipe that names the module or a plugin version does so through the placeholder.
-      val namesVersion = "com.autonomousapps:" in text || "version \"" in text
-      check(!namesVersion || "<dependency-analysis-version>" in text) {
-        "the README recipe with '$needle' spells a version instead of the placeholder:\n$text"
+      check(Regex("com\\.autonomousapps:[^:\"]+:").find(text) == null && !Regex("\\bversion\\b").containsMatchIn(text)) {
+        "the README recipe with '$needle' names a version, which the published module's constraint supplies:\n$text"
       }
-      return text.replace("<dependency-analysis-version>", version)
+      return text
     }
-
-    /** The line a build adds to its settings plugins block. */
-    val alwaysLine: String = recipe("id(\"com.autonomousapps.build-health\") version")
-      .lineSequence().single { "com.autonomousapps.build-health" in it }.trim()
 
     /** The conditional settings buildscript block. */
     val onDemandClasspath: String = recipe("buildscript {")
 
     /** The conditional application that follows the plugins block. */
     val onDemandApply: String = recipe("apply(plugin = \"com.autonomousapps.build-health\")")
+
+    /** The always form of [onDemandClasspath]. */
+    val alwaysClasspath: String = unguarded(onDemandClasspath)
+
+    /** The always form of [onDemandApply]. */
+    val alwaysApply: String = unguarded(onDemandApply)
+
+    /** [block] without its -PdependencyAudit condition: the lines it guards, one level out, in its place. */
+    private fun unguarded(block: String): String {
+      val lines = block.trimEnd('\n').lines()
+      val start = lines.indexOfFirst { "providers.gradleProperty(\"dependencyAudit\").isPresent" in it }
+      check(start >= 0) { "no dependencyAudit condition in the README recipe:\n$block" }
+      val indent = lines[start].takeWhile { it == ' ' }
+      val end = (start + 1 until lines.size).first { lines[it] == "$indent}" }
+      val guarded = lines.subList(start + 1, end).map { it.removePrefix("  ") }
+      return (lines.subList(0, start) + guarded + lines.subList(end + 1, lines.size)).joinToString("\n") + "\n"
+    }
 
     /** The project-script configuration that compiles with and without the plugin. */
     val ignoreScratch: String = recipe("withGroovyBuilder")
@@ -128,9 +139,9 @@ class DependencyAnalysisFixture(private val dir: File) {
         appendLine(savaBuildPluginManagement)
         appendLine()
         if (declaration == Declaration.ON_DEMAND) appendLine(onDemandClasspath)
+        if (declaration == Declaration.ALWAYS) appendLine(alwaysClasspath)
         appendLine("plugins {")
         appendLine("  id(\"software.sava.build\")")
-        if (declaration == Declaration.ALWAYS) appendLine("  $alwaysLine")
         appendLine("}")
         appendLine()
         appendLine("rootProject.name = \"dependency-analysis\"")
@@ -147,6 +158,7 @@ class DependencyAnalysisFixture(private val dir: File) {
         appendLine("}")
         appendLine()
         if (declaration == Declaration.ON_DEMAND) appendLine(onDemandApply)
+        if (declaration == Declaration.ALWAYS) appendLine(alwaysApply)
         appendLine("// Every component the settings classpath resolved, on one line the tests read.")
         appendLine(
           "println(\"SETTINGS_CLASSPATH=\" + buildscript.configurations.getByName(\"classpath\")" +

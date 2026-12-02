@@ -1,4 +1,5 @@
 import DependencyAnalysisFixture.Declaration
+import groovy.json.JsonSlurper
 import org.gradle.testkit.runner.TaskOutcome
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -10,14 +11,15 @@ import java.io.File
 
 /**
  * sava-build does not ship the dependency-analysis plugin (com.autonomousapps): the published
- * module declares no dependency on it, a consumer that declares nothing resolves nothing of it
- * and has no module-directive scope check, and a consumer that adds the README's line to its
- * settings plugins block has the check on every module's 'check' again, with the plugin's root
- * aggregate. The check is java-module-dependencies' task over the plugin's advice, and its type
- * extends a class of the plugin, so 'software.sava.build.check.dependencies' wires it by name and
- * the plugin has to sit on the class path sava-build loads from: a declaration in a project's own
- * plugins block does not reach it. The on-demand form and the project-script spellings are
- * DependencyAnalysisOnDemandFunctionalTest's.
+ * module declares no dependency on it, only a constraint on its version, so a consumer that
+ * declares nothing resolves nothing of it and has no module-directive scope check, and a consumer
+ * that puts the README's version-free declarations, without their conditions, in its settings
+ * script has the check on every module's 'check' again, with the plugin's root aggregate, at the
+ * constrained version. The check is java-module-dependencies' task over the plugin's advice, and
+ * its type extends a class of the plugin, so 'software.sava.build.check.dependencies' wires it by
+ * name and the plugin has to sit on the class path sava-build loads from: a declaration in a
+ * project's own build script does not reach it. The on-demand form and the project-script
+ * spellings are DependencyAnalysisOnDemandFunctionalTest's.
  */
 class DependencyAnalysisIsolationFunctionalTest {
 
@@ -27,14 +29,40 @@ class DependencyAnalysisIsolationFunctionalTest {
   private val fixture by lazy { DependencyAnalysisFixture(fixtureDir) }
 
   @Test
-  fun `the published module declares no dependency on the dependency-analysis plugin`() {
+  fun `the published module constrains the dependency-analysis plugin's version and declares no dependency on it`() {
     val module = savaBuildTestArtifact("module").readText()
     val pom = savaBuildTestArtifact("pom").readText()
     // A dependency the module keeps, so an empty or differently shaped file cannot pass.
     assertTrue(module.contains("\"module\": \"java-module-dependencies\""), module)
     assertTrue(pom.contains("<artifactId>java-module-dependencies</artifactId>"), pom)
-    assertFalse(module.contains("autonomousapps"), "the module metadata names the dependency-analysis plugin:\n$module")
-    assertFalse(pom.contains("autonomousapps"), "the POM names the dependency-analysis plugin:\n$pom")
+
+    val variants = (JsonSlurper().parseText(module) as Map<*, *>)["variants"] as List<*>
+    fun Any?.entries(key: String) = ((this as Map<*, *>)[key] as List<*>?).orEmpty().map { it as Map<*, *> }
+    for (variant in variants) {
+      val dependency = variant.entries("dependencies").firstOrNull { it["group"] == "com.autonomousapps" }
+      assertNull(dependency, "a variant of the module metadata depends on the dependency-analysis plugin:\n$module")
+    }
+    // The settings classpath resolves the runtime variant: its constraint is the one a
+    // version-free declaration meets, and no other variant has one to differ from it. A required
+    // version, not a strict one, so a build that names a newer plugin keeps it.
+    val constraints = variants.flatMap { variant ->
+      variant.entries("dependencyConstraints").filter { it["group"] == "com.autonomousapps" }.map {
+        val version = it["version"] as Map<*, *>
+        Triple((variant as Map<*, *>)["name"], it["module"], version.keys.associate { key -> "$key" to "${version[key]}" })
+      }
+    }
+    assertEquals(
+      listOf(Triple("runtimeElements", "dependency-analysis-gradle-plugin", mapOf("requires" to DependencyAnalysisFixture.version))),
+      constraints,
+      module,
+    )
+    // The POM carries the constraint as a managed version alone, never as a dependency.
+    val managed = Regex("<dependencyManagement>[\\s\\S]*?</dependencyManagement>").findAll(pom).map { it.value }.toList()
+    assertEquals(1, managed.size, pom)
+    val managedEntry = "<groupId>com.autonomousapps</groupId>\\s*<artifactId>dependency-analysis-gradle-plugin</artifactId>\\s*" +
+      "<version>${Regex.escape(DependencyAnalysisFixture.version)}</version>"
+    assertTrue(Regex(managedEntry).containsMatchIn(managed.single()), pom)
+    assertFalse(pom.replace(managed.single(), "").contains("autonomousapps"), "the POM depends on the dependency-analysis plugin:\n$pom")
   }
 
   @Test
@@ -58,7 +86,7 @@ class DependencyAnalysisIsolationFunctionalTest {
   }
 
   @Test
-  fun `the settings plugin line puts the scope check on every module's check`() {
+  fun `the always form puts the scope check on every module's check`() {
     fixture.write(Declaration.ALWAYS, unusedModule = true)
     val plain = fixture.runner(":b:check").buildAndFail()
     assertEquals(TaskOutcome.FAILED, plain.task(":b:checkModuleDirectivesScope")?.outcome, plain.output)
@@ -78,7 +106,7 @@ class DependencyAnalysisIsolationFunctionalTest {
   }
 
   @Test
-  fun `with the settings plugin line a corrected module passes and the root aggregate runs`() {
+  fun `with the always form a corrected module passes and the root aggregate runs`() {
     fixture.write(Declaration.ALWAYS, bRequires = DependencyAnalysisFixture.TRANSITIVE)
     val (cold, reused) = assertConfigurationCacheRoundTrip { fixture.runner(":b:check", "--warning-mode=fail").build() }
     assertEquals(TaskOutcome.SUCCESS, cold.task(":b:checkModuleDirectivesScope")?.outcome, cold.output)
@@ -94,7 +122,7 @@ class DependencyAnalysisIsolationFunctionalTest {
   }
 
   @Test
-  fun `check realizes neither a lazily registered task nor recommendModuleVersions, with or without the settings plugin line`() {
+  fun `check realizes neither a lazily registered task nor recommendModuleVersions, with or without the always form`() {
     // 21.8.8 and 21.8.9 wired the scope check by a name filter over the task container, which
     // realized every task of every module on check, recommendModuleVersions among them.
     for (declaration in listOf(Declaration.NONE, Declaration.ALWAYS)) {
@@ -112,12 +140,18 @@ class DependencyAnalysisIsolationFunctionalTest {
   }
 
   @Test
-  fun `a declaration in a project's own plugins block alone cannot reach the check`() {
+  fun `a declaration in a project's own build script alone cannot reach the check`() {
     // Below the class path that loaded sava-build and java-module-dependencies, whose bridge
-    // then cannot load the class its task extends. The README names this failure.
+    // then cannot load the class its task extends. The README names this failure. A project's
+    // buildscript block does not meet sava-build's constraint, nor, with no plugins block beside
+    // it, the pluginManagement repositories, so it names a version and a repository itself.
     fixture.write(
       Declaration.NONE,
-      bBuild = "plugins {\n  id(\"com.autonomousapps.dependency-analysis\") version \"${DependencyAnalysisFixture.version}\"\n}\n",
+      bBuild = "buildscript {\n" +
+        "  repositories { gradlePluginPortal() }\n" +
+        "  dependencies { classpath(\"com.autonomousapps:dependency-analysis-gradle-plugin:${DependencyAnalysisFixture.version}\") }\n" +
+        "}\n" +
+        "apply(plugin = \"com.autonomousapps.dependency-analysis\")\n",
     )
     val result = fixture.runner(":b:check").buildAndFail()
     assertTrue(result.output.contains("NoClassDefFoundError: com/autonomousapps/AbstractPostProcessingTask"), result.output)

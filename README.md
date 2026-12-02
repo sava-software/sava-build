@@ -301,21 +301,14 @@ settings classpath: every build loaded them, a release build holding signing and
 credentials included, and every consumer's [policy](#the-policy-and-what-it-trusts) trusted
 their signing keys.
 
-A build that wants the check declares the plugin itself, at the version sava-build is tested
-against (`dependency-analysis-gradle-plugin` in
-[`gradle/libs.versions.toml`](gradle/libs.versions.toml)), in one of two forms. In both,
+A build that wants the check puts the plugin on its settings classpath itself, in one of two
+forms, and names no version: sava-build's published module constrains the plugin to the
+version sava-build is tested against (`dependency-analysis-gradle-plugin` in
+[`gradle/libs.versions.toml`](gradle/libs.versions.toml)), so the plugin moves with the build's
+sava-build version. In both forms,
 [java-module-dependencies](https://github.com/gradlex-org/java-module-dependencies) registers
 `checkModuleDirectivesScope` in every module, `software.sava.build.check.dependencies` makes
 `check` depend on it, and the plugin's tasks exist.
-
-**Always.** One line in the settings plugins block:
-
-```kotlin
-plugins {
-  id("software.sava.build") version "<version>"
-  id("com.autonomousapps.build-health") version "<dependency-analysis-version>"
-}
-```
 
 **On demand.** The plugin joins the settings classpath only when the invocation sets a Gradle
 property, so an ordinary build, a release build among them, resolves and loads nothing of it,
@@ -326,7 +319,7 @@ line in `gradle.properties`, in every build. Between `pluginManagement {}` and `
 ```kotlin
 buildscript {
   if (providers.gradleProperty("dependencyAudit").isPresent) {
-    dependencies { classpath("com.autonomousapps:dependency-analysis-gradle-plugin:<dependency-analysis-version>") }
+    dependencies { classpath("com.autonomousapps:dependency-analysis-gradle-plugin") }
   }
 }
 ```
@@ -339,8 +332,12 @@ if (providers.gradleProperty("dependencyAudit").isPresent) {
 }
 ```
 
-Beside a plugins block the buildscript block needs no repositories of its own: it resolves from
-the `pluginManagement` repositories. Each switch between an ordinary and an audit invocation
+**Always.** The same two declarations without their conditions, so every build resolves and
+loads the plugin.
+
+The buildscript block needs no repositories of its own: beside the plugins block that applies
+sava-build it resolves from the `pluginManagement` repositories, in one resolution with
+sava-build, which is where the constraint applies. Each switch between an ordinary and an audit invocation
 recomputes the configuration cache entry. Either form edits `settings.gradle.kts`, which every
 mutation suite records among its inputs: a direct `pitest<Suite>Verify` refuses over the edit
 exactly as it does over a pin bump, and the edit owes no suite, since it changes nothing PIT
@@ -351,20 +348,17 @@ either form keeps the plugin's chain in the policy. A policy written before sava
 shipping the plugin has those rules. An on-demand build resolves the chain only in an audit
 invocation, so each step of a policy change runs both ways, without the property and with it
 ([Adopting and updating](#adopting-and-updating), step 1): a write without it drafts nothing
-for the chain, and a check without it passes whatever became of the chain's rules. The
-"Always" form also resolves the plugin's marker POM,
-`com.autonomousapps.build-health:com.autonomousapps.build-health.gradle.plugin`,
-which the Plugin Portal, ahead of Maven Central in the `pluginManagement` repositories of the
-[settings script](#settingsgradlekts), serves unsigned: pin its checksum. A build that declares
-neither form can trim the chain from its policy, by the rules of any trim
+for the chain, and a check without it passes whatever became of the chain's rules. Neither
+form resolves the plugin's marker POMs, which the Plugin Portal serves unsigned, so the policy
+needs no checksum pin for them. A build that declares neither form can trim the chain from its policy, by the rules of any trim
 ([The policy and what it trusts](#the-policy-and-what-it-trusts)). Its own graph may still meet
 part of the chain (jspecify through JUnit, in one consumer), which only a write from an empty
 `<trusted-keys/>` shows, and the `org.jetbrains.kotlin` rule stays for the IDE sync even where
 no command-line run meets it any more.
 
 The plugin's classes have to be visible to the class loader that loaded sava-build, which both
-forms arrange. A declaration in a project's own plugins block alone sits below that loader and
-fails the configuration with
+forms arrange. The plugin resolved in a project's own build script alone sits below that loader
+and fails the configuration with
 `NoClassDefFoundError: com/autonomousapps/AbstractPostProcessingTask`.
 
 A typed `dependencyAnalysis { }` block in a project script compiles only where the plugin is

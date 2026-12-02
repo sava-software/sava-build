@@ -149,11 +149,14 @@ class DependencyAnalysisOnDemandFunctionalTest {
     assertEquals(TaskOutcome.SUCCESS, audit.task(":b:checkModuleDirectivesScope")?.outcome, audit.output)
     assertEquals(TaskOutcome.SUCCESS, audit.task(":b:check")?.outcome, audit.output)
 
-    // The settings plugin line is where the plugin is always present, and where a consumer
-    // script that keeps its typed block goes on compiling.
+    // The always form is where the plugin is always present, and where a consumer script that
+    // keeps its typed block goes on compiling. It puts on the settings classpath what the audit
+    // above did, so the scope check may be up to date from that run.
     fixture.write(Declaration.ALWAYS, bRequires = DependencyAnalysisFixture.TRANSITIVE, bBuild = script, scratchSource = true)
     val always = fixture.runner(":b:check").build()
-    assertEquals(TaskOutcome.SUCCESS, always.task(":b:checkModuleDirectivesScope")?.outcome, always.output)
+    assertEquals(settingsClasspath(audit.output), settingsClasspath(always.output))
+    val scope = always.task(":b:checkModuleDirectivesScope")?.outcome
+    assertTrue(scope == TaskOutcome.SUCCESS || scope == TaskOutcome.UP_TO_DATE, always.output)
     assertEquals(TaskOutcome.SUCCESS, always.task(":b:check")?.outcome, always.output)
   }
 }
