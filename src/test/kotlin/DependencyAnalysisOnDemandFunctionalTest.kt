@@ -37,9 +37,9 @@ class DependencyAnalysisOnDemandFunctionalTest {
     assertEquals(reused, reusedConfiguration(result), result.output)
     if (!reused) {
       val classpath = settingsClasspath(result.output)
-      assertTrue(classpath.contains("org.gradlex:java-module-dependencies:"), classpath)
+      assertTrue(classpath.any { it.startsWith("org.gradlex:java-module-dependencies:") }, "$classpath")
       for (group in DependencyAnalysisFixture.PLUGIN_GROUPS) {
-        assertFalse(classpath.contains(group), "an ordinary build resolves $group: $classpath")
+        assertFalse(resolvesGroup(classpath, group), "an ordinary build resolves $group: $classpath")
       }
     }
   }
@@ -51,7 +51,7 @@ class DependencyAnalysisOnDemandFunctionalTest {
     assertEquals(reused, reusedConfiguration(result), result.output)
     if (!reused) {
       val classpath = settingsClasspath(result.output)
-      assertTrue(classpath.contains("com.autonomousapps:dependency-analysis-gradle-plugin:${DependencyAnalysisFixture.version}"), classpath)
+      assertTrue("com.autonomousapps:dependency-analysis-gradle-plugin:${DependencyAnalysisFixture.version}" in classpath, "$classpath")
     }
   }
 

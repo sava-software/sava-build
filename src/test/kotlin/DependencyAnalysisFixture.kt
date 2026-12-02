@@ -224,6 +224,15 @@ class DependencyAnalysisFixture(private val dir: File) {
   )
 }
 
-/** The settings classpath line the fixture prints at configuration time; absent from a reused configuration. */
-fun settingsClasspath(output: String): String =
-  output.lineSequence().firstOrNull { it.startsWith("SETTINGS_CLASSPATH=") } ?: error("no SETTINGS_CLASSPATH line:\n$output")
+/**
+ * The components (group:name:version) of the settings classpath line the fixture prints at
+ * configuration time, as a set: Gradle gives them in no promised order. Absent from a reused
+ * configuration.
+ */
+fun settingsClasspath(output: String): Set<String> =
+  (output.lineSequence().firstOrNull { it.startsWith("SETTINGS_CLASSPATH=") } ?: error("no SETTINGS_CLASSPATH line:\n$output"))
+    .removePrefix("SETTINGS_CLASSPATH=").split(",").filter { it.isNotEmpty() }.toSet()
+
+/** Whether [classpath] holds a component of [group] or of a group under it. */
+fun resolvesGroup(classpath: Set<String>, group: String): Boolean =
+  classpath.any { it.startsWith("$group:") || it.startsWith("$group.") }

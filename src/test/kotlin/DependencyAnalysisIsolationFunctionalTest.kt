@@ -75,10 +75,10 @@ class DependencyAnalysisIsolationFunctionalTest {
     assertNull(cold.task(":b:checkModuleDirectivesScope"), cold.output)
     assertNull(reused.task(":b:checkModuleDirectivesScope"), reused.output)
     val classpath = settingsClasspath(cold.output)
-    assertTrue(classpath.contains("software.sava:sava-build:$savaBuildTestRepoVersion"), classpath)
-    assertTrue(classpath.contains("org.gradlex:java-module-dependencies:"), classpath)
+    assertTrue("software.sava:sava-build:$savaBuildTestRepoVersion" in classpath, "$classpath")
+    assertTrue(classpath.any { it.startsWith("org.gradlex:java-module-dependencies:") }, "$classpath")
     for (group in DependencyAnalysisFixture.PLUGIN_GROUPS) {
-      assertFalse(classpath.contains(group), "the settings classpath resolves $group: $classpath")
+      assertFalse(resolvesGroup(classpath, group), "the settings classpath resolves $group: $classpath")
     }
     // None of the plugin's tasks, the root aggregate among them.
     val health = fixture.runner("buildHealth").buildAndFail()
@@ -93,7 +93,7 @@ class DependencyAnalysisIsolationFunctionalTest {
     assertTrue(plain.output.contains("Please add the following requires directives"), plain.output)
     assertTrue(plain.output.contains(DependencyAnalysisFixture.TRANSITIVE), plain.output)
     val classpath = settingsClasspath(plain.output)
-    assertTrue(classpath.contains("com.autonomousapps:dependency-analysis-gradle-plugin:${DependencyAnalysisFixture.version}"), classpath)
+    assertTrue("com.autonomousapps:dependency-analysis-gradle-plugin:${DependencyAnalysisFixture.version}" in classpath, "$classpath")
 
     val unused = fixture.runner(":c:check").buildAndFail()
     assertEquals(TaskOutcome.FAILED, unused.task(":c:checkModuleDirectivesScope")?.outcome, unused.output)
