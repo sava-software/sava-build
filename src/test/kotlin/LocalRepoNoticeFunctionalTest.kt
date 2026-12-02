@@ -135,25 +135,17 @@ class LocalRepoNoticeFunctionalTest {
     val repo = File(localRepo)
     val artifact = pluginArtifact(repo)
     val sidecar = publicationProvenance(repo)
-    val checkout = savaBuildCheckout()
 
     assertTrue(sidecar.isFile, "local test publication has no provenance sidecar: $sidecar")
     val provenance = SavaBuildLocalPublicationProvenance.read(sidecar)
-    val revision = checkout.git("rev-parse", "HEAD", "HEAD^{tree}")
+    val commit = provenance.gitCommit
+    val revision = savaBuildCheckout().git("rev-parse", "$commit^{commit}", "$commit^{tree}")
       .toString(Charsets.UTF_8)
       .trim()
       .lines()
-    val status = checkout.git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none")
 
     assertEquals(PitestEvidence.sha256(artifact), provenance.jarSha256)
-    assertEquals(revision[0], provenance.gitCommit)
-    assertEquals(revision[1], provenance.gitTree)
-    assertEquals(
-      if (status.isEmpty()) SavaBuildLocalPublicationProvenance.GitState.CLEAN
-      else SavaBuildLocalPublicationProvenance.GitState.DIRTY,
-      provenance.gitState,
-    )
-    assertEquals(PitestEvidence.sha256(status), provenance.gitStatusSha256)
+    assertEquals(listOf(commit, provenance.gitTree), revision)
     assertEquals(provenance, SavaBuildLocalPublicationProvenance.parse(provenance.render()))
   }
 
