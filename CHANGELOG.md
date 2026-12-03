@@ -1,5 +1,33 @@
 # Changelog
 
+## [21.8.11](https://github.com/sava-software/sava-build/compare/21.8.10...21.8.11) (2026-12-03)
+
+
+### Features
+
+* **check:** sava-build's module supplies the dependency-analysis plugin's version ([83be652](https://github.com/sava-software/sava-build/commit/83be652ab4bb8b581f184c7bf9e49aa7d3910bb9))
+
+
+### Bug Fixes
+
+* **hardening:** the mutation gates run locally, and only a sole-consumer owner may release before they pass ([16e6f94](https://github.com/sava-software/sava-build/commit/16e6f946beddd0ac05b21af7e42ff2a1f75770c6))
+* **hardening:** the mutation suites gate a release and a relevant plugin upgrade, not every push ([dcf97cc](https://github.com/sava-software/sava-build/commit/dcf97cc7e704a618d9d5b10b507e6e862afd57cc))
+* **hardening:** the upgrade's run is history-free, and the block leaves its exemption to the guide's rule ([96df29b](https://github.com/sava-software/sava-build/commit/96df29bc6c90d5c0ab6255e5cb6c831e0487349d))
+
+
+### Build System
+
+* **deps:** bump the codeql-action group across 1 directory with 2 updates ([#178](https://github.com/sava-software/sava-build/issues/178)) ([8085c63](https://github.com/sava-software/sava-build/commit/8085c6300f86adc1e3ac95335bc3b8d247be5e05))
+* **deps:** update dependency-analysis fixtures to 3.21.0 ([ac12fab](https://github.com/sava-software/sava-build/commit/ac12fab60d610bb60cfb0ae2b03f2d8017f23fcd))
+* **deps:** update Gradle wrapper to 9.9.3 ([bba1aae](https://github.com/sava-software/sava-build/commit/bba1aae45fe4054ade7940decb99a033900b2e20))
+
+
+### CI
+
+* pilot a workflow that reports mutation testing on a release pull request ([0ce05d1](https://github.com/sava-software/sava-build/commit/0ce05d1dd89986ba845a4078c0146c656c7ecc11))
+* remove the release mutation workflow ([2369bb7](https://github.com/sava-software/sava-build/commit/2369bb7a576d4ff2b9ac8cbf493dac45659bb228))
+* the release mutation report names a refused run and shows its reason ([3378a61](https://github.com/sava-software/sava-build/commit/3378a61751fdbed12bf1ace59ea6588369949b24))
+
 ## [21.8.10](https://github.com/sava-software/sava-build/compare/21.8.9...21.8.10) (2026-11-23)
 
 
