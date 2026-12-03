@@ -130,6 +130,14 @@ class HardeningDocumentationBoundaryTest {
           compactHardening.contains("A release owes every suite's, through `hardeningCertify`") &&
           compactHardening.contains("owes every hardened project's suites once, on the range's final content, before the bump is pushed") &&
           compactHardening.contains("A suite the upgrade's run finds red is fixed before the bump is pushed, whichever change left it red") &&
+          compactHardening.contains("| every `pitest<Suite>` of every hardened project, once, with `-PnoMutationHistory` |") &&
+          compactHardening.contains("When the affected suites are unclear, run `./gradlew qualityGate -PnoMutationHistory` from the Gradle root") &&
+          compactHardening.contains("That run is made with `-PnoMutationHistory`: an assisted run can reuse statuses it did not observe, so its pass does not show that every status was observed under the new plugin") &&
+          compactHardening.contains("A build-file hunk whose only effect on a consumer is to add or move a version constraint that the published module carries touches neither in a repository whose mutation runs do not resolve the constrained module") &&
+          compactHardening.contains("it skips the ratchet, so its listing also holds, unmarked, the mutants the record already accepts, and it supports no record decision") &&
+          compactHardening.contains("does not mark the ones the suite's record already accepts, so look a listed mutant up in `config/pitest/<suite>-accepted.csv` before writing a test for it") &&
+          compactHardening.contains("a key the listing holds more times than the record does still has a mutant the record does not accept") &&
+          compactHardening.contains("the plugin's summary line (`N/M detected`) counts it") &&
           compactHardening.contains("No other push owes a mutation run, a `qualityGate` or a record update, or waits on a suite that is already red") &&
           compactHardening.contains("No suite is owed per commit, per amend or per review round") &&
           compactHardening.contains("It is expected after writing or rewriting logic whose wrong answer is silent, and after a bug fix. A wrong answer is silent when") &&
@@ -164,9 +172,11 @@ class HardeningDocumentationBoundaryTest {
           template.contains("No suite is owed per commit, amend or review round") &&
           template.contains("No CI workflow runs a mutation suite, even to report. The suites are a gate twice, both local") &&
           template.contains("which must pass first unless this repo's notes say only its owner consumes its releases; the owner may then release first, and a failure gets a patch release") &&
-          template.contains("every `pitest<Suite>` once before the push of a sava-build bump, unless the files changed between the two pins touch neither the PIT task nor what PIT is given; a suite that run finds red is fixed before the push, whichever change left it red") &&
+          template.contains("every `pitest<Suite>` once with `-PnoMutationHistory` before the push of a sava-build bump, unless the reachability rule in sava-build's HARDENING.md (Lifecycle) says the bump owes none; a suite that run finds red is fixed before the push, whichever change left it red") &&
           template.contains("A change a gate forced goes back through review as a delta and owes the gate again for the suites it can reach") &&
           template.contains("is a tool for writing tests: read it for what that suite's tests miss in the code just written or fixed") &&
+          template.contains("it is an untested line. A scoped run lists accepted mutants too.") &&
+          template.contains("locates sava-build's HARDENING.md, which argues every rule above and lists what a release owes") &&
           template.contains("It is expected after writing or rewriting logic whose wrong answer is silent, and after a bug fix to see what they miss in the fix; elsewhere it is optional. It never holds a push.") &&
           template.contains("it keeps its report while only recompiled Java sources changed") &&
           template.contains("proves that suite is owed nothing") &&

@@ -306,6 +306,18 @@ class HardeningOperationsFunctionalTest {
           output.contains("requires -PmutateOnly and disables history"),
       output,
     )
+    assertSingleEntry(
+      "-PmutateOnly=<class-glob[,class-glob]>",
+      "run a deliberately scoped mutation-development iteration: the value replaces the suite's PIT targetClasses (globs over JVM binary class names, so a nested class is com.example.Outer\$Inner and com.example.Outer alone leaves its nested classes out), and pitest<Suite> writes that report to reports/pitest-scoped/<suite> under the build directory",
+    )
+    assertSingleEntry(
+      "-PnoMutationHistory",
+      "disable ArcMutate result reuse without changing the licensed PIT population; required when an ordinary run supports any accepted-baseline or timeout-audit decision, and for the run a sava-build upgrade owes",
+    )
+    assertTrue(
+      output.contains("The guide is HARDENING.md in https://github.com/sava-software/sava-build, at the tag that is the installed version's number (savaBuildIdentity prints the loaded coordinates; a local 0.0.0-test publication has no tag, so read HARDENING.md at the gitCommit recorded in sava-build-0.0.0-test-provenance.tsv, beside the jar in the local repository it was resolved from, which is its exact source only where that file's gitState is clean). README.md there (Upgrading the plugin) gives the compare between two versions."),
+      output,
+    )
 
     val reused = runner("hardeningHelp").build().output
     assertTrue(reused.contains("Reusing configuration cache"), reused)

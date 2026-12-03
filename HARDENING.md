@@ -56,8 +56,8 @@ owes — not habit in either direction:
 | When | Command | What it proves |
 |---|---|---|
 | While working, up to and including the push | the module's `test` (or `--tests` for the touched classes); the project's `check` before the push | The change works. Unless it is a plugin upgrade's (two rows down), a push owes no `pitest<Suite>`, no `qualityGate` and no record upkeep, and a suite that is already red does not hold it. |
-| While working: expected after writing or rewriting logic whose wrong answer is silent and after a bug fix, optional elsewhere (below) | `pitest<Suite> -PmutateOnly=<class-globs> -PnoMutationHistory` over the classes being worked on | What that suite's tests do not catch yet in the code just written or fixed. The answer is tests. The run never holds a push; it skips the ratchet and supports no record decision. |
-| Before the push of a plugin upgrade, unless the files that changed between the two pins touch neither the PIT task nor what PIT is given (the reachability rule below) | every `pitest<Suite>` of every hardened project, once | Every suite passes under the new plugin. One that run finds red is fixed before the push, whichever change left it red. |
+| While working: expected after writing or rewriting logic whose wrong answer is silent and after a bug fix, optional elsewhere (below) | `pitest<Suite> -PmutateOnly=<class-globs> -PnoMutationHistory` over the classes being worked on | What that suite's tests do not catch yet in the code just written or fixed. The answer is tests. The run never holds a push; it skips the ratchet, so its listing also holds, unmarked, the mutants the record already accepts, and it supports no record decision. |
+| Before the push of a plugin upgrade, unless the files that changed between the two pins touch neither the PIT task nor what PIT is given (the reachability rule below) | every `pitest<Suite>` of every hardened project, once, with `-PnoMutationHistory` | Every suite passes under the new plugin. One that run finds red is fixed before the push, whichever change left it red. |
 | Before a release. Only `hardeningCertify` may be left until after the release, and only where the repository's notes say that only its owner consumes its releases and the owner so decides (below) | `hardeningCertify` on every module, run locally; `verificationKeyStatus` from the root where a dependency verification policy is committed; an explicit local `fuzzAll -PmaxFuzzTime=<seconds> -PmaxParallelFuzzTargets=<count>` campaign when fuzz targets exist; JMH A/B vs the previous release where the project has a benchmarked performance contract | Every mutation result was freshly observed and provenance-bound; no key the policy trusts for every version has been revoked (README, Key status); nothing regressed anywhere; configured fuzz boundaries did not crash; applicable performance contracts did not regress. |
 
 A release command without provenance is not durable evidence. Record the repository
@@ -277,7 +277,10 @@ one:
   prints, a helper that only messages call, each free to read what it does
   not change. Text that is written to a file, hashed or read back is not of
   that kind (the toolchain record's rendering feeds its identity; a baseline
-  row's `# flip insurance` marker is parsed again). A hunk the reader cannot
+  row's `# flip insurance` marker is parsed again). A build-file hunk whose
+  only effect on a consumer is to add or move a version constraint that the
+  published module carries touches neither in a repository whose mutation
+  runs do not resolve the constrained module. A hunk the reader cannot
   place owes the suites.
   A hunk's effect is what it makes Gradle do, not only what it names: one
   that changes which tasks are realized can install another plugin's rules.
@@ -308,8 +311,8 @@ one:
   as a gate run does, and its pass shows that nothing PIT is given has moved
   since. If it refuses, the bump's gate is still owed.
 
-When the affected suites are unclear, run `./gradlew qualityGate` from the Gradle
-root so the task selector includes dependent projects' gates.
+When the affected suites are unclear, run `./gradlew qualityGate -PnoMutationHistory`
+from the Gradle root so the task selector includes dependent projects' gates.
 
 The evidence is keyed to the compiled code and to every other input PIT is
 given; when Java source text is the only one that moved and every class came
@@ -339,7 +342,10 @@ unscoped and ending in its baseline verification, and two things owe one. A
 release owes every suite's, through `hardeningCertify`. A plugin upgrade
 that can move what PIT is given (the plugin-upgrade
 bullet above) owes every hardened project's suites once, on the range's final
-content, before the bump is pushed. A suite the upgrade's run finds red is
+content, before the bump is pushed. That run is made with
+`-PnoMutationHistory`: an assisted run can reuse statuses it did not observe,
+so its pass does not show that every status was observed under the new
+plugin. A suite the upgrade's run finds red is
 fixed before the bump is pushed, whichever change left it red: that run can
 say what the upgrade changed only against a current record. No other push owes a mutation run, a
 `qualityGate` or a record update, or waits on a suite that is already red:
@@ -349,7 +355,12 @@ that ran on every amend)*.
 At a gate or between gates a scoped run is a tool for writing tests:
 `pitest<Suite> -PmutateOnly=<class-globs> -PnoMutationHistory` over the
 classes being worked on, read for what that suite's tests do not catch in the
-code just written or fixed and answered with tests. It is expected after writing or
+code just written or fixed and answered with tests. Its listing holds every
+unkilled mutant in the scope and does not mark the ones the suite's record
+already accepts, so look a listed mutant up in
+`config/pitest/<suite>-accepted.csv` before writing a test for it. The
+record's keys carry no line, so a key the listing holds more times than the
+record does still has a mutant the record does not accept. It is expected after writing or
 rewriting logic whose wrong answer is silent, and after a bug fix. A wrong
 answer is silent when it is a wrong value or a wrong decision that raises
 nothing, so a test can run every line without checking the result. After a
@@ -357,8 +368,8 @@ bug fix read the unkilled mutants the run lists on the fixed lines: each is a
 change that none of that suite's tests caught in that run, and a test the
 suite does not select was never asked (kills come only from `targetTests`).
 An empty listing does not say that every mutant on those lines was killed: a
-mutant that timed out, for one, has no row of its own, and the summary line
-counts it.
+mutant that timed out, for one, has no row of its own, and the plugin's
+summary line (`N/M detected`) counts it.
 For a killed mutant PIT's report names only the first test that caught it in
 that run, because PIT stops at the first kill, and no mutant has to be the bug
 that was fixed. The run
@@ -2854,10 +2865,10 @@ the task prints it unquoted between `<!-- hardening-template block:start -->` an
 >   local. At a release: `hardeningCertify` (or `:hardeningCertifyAll`), which must pass
 >   first unless this repo's notes say only its owner consumes its releases; the owner may
 >   then release first, and a failure gets a patch release. And every `pitest<Suite>` once
->   before the push of a sava-build bump, unless the files changed between the two pins touch
->   neither the PIT task nor what PIT is given; a suite that run finds red is fixed before
->   the push, whichever change left it red. A change a gate forced goes back through review
->   as a delta and owes the gate again for the suites it can reach (HARDENING.md, Lifecycle).
+>   with `-PnoMutationHistory` before the push of a sava-build bump, unless the reachability
+>   rule in sava-build's HARDENING.md (Lifecycle) says the bump owes none; a suite that run
+>   finds red is fixed before the push, whichever change left it red. A change a gate forced
+>   goes back through review as a delta and owes the gate again for the suites it can reach.
 > - `pitest<Suite>Verify` answers one way: it keeps its report while only recompiled Java
 >   sources changed and every recompiled class is byte-identical, which proves that suite is
 >   owed nothing; a refusal names its cause and proves nothing by itself.
@@ -2871,7 +2882,7 @@ the task prints it unquoted between `<!-- hardening-template block:start -->` an
 >   property it breaks, refactor it out of existence, or accept it with a written
 >   reason in `config/pitest/README.md` and a family label on the row. Refreshes seed
 >   rows `# untriaged`; triage replaces that label. Never accept a `NO_COVERAGE`
->   mutant as equivalent; it is an untested line.
+>   mutant as equivalent; it is an untested line. A scoped run lists accepted mutants too.
 > - A mutant is a question, not a specification. State the intended property and an
 >   oracle independent of the implementation before writing the killing test. If they
 >   contradict current behaviour, prove the bug with a failing regression test first,
@@ -2905,5 +2916,5 @@ the task prints it unquoted between `<!-- hardening-template block:start -->` an
 > - Fuzz findings become a committed seed input and a named regression test. Run
 >   `fuzzAll` locally with an explicit `-PmaxFuzzTime` and `-PmaxParallelFuzzTargets`
 >   before a release. Where one thing has two representations, fuzz the differential.
-> - `./gradlew :module:hardeningHelp` lists the installed tasks and options;
->   sava-build's HARDENING.md holds the argument behind every rule above.
+> - `./gradlew :module:hardeningHelp` lists the installed tasks and options and locates
+>   sava-build's HARDENING.md, which argues every rule above and lists what a release owes.

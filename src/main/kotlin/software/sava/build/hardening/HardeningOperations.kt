@@ -84,10 +84,15 @@ internal object HardeningOptionNames {
     Descriptor(MAX_PARALLEL_FUZZ_TARGETS, "count",
         "bound concurrent fuzz targets (default 1; recorded in aggregate evidence)"),
     Descriptor(MUTATE_ONLY, "class-glob[,class-glob]",
-        "run a deliberately scoped mutation-development iteration"),
+        "run a deliberately scoped mutation-development iteration: the value replaces the suite's " +
+            "PIT targetClasses (globs over JVM binary class names, so a nested class is " +
+            "com.example.Outer\$Inner and com.example.Outer alone leaves its nested classes out), " +
+            "and pitest<Suite> writes that report to reports/pitest-scoped/<suite> under the build " +
+            "directory"),
     Descriptor(NO_MUTATION_HISTORY, null,
         "disable ArcMutate result reuse without changing the licensed PIT population; " +
-            "required when an ordinary run supports any accepted-baseline or timeout-audit decision"),
+            "required when an ordinary run supports any accepted-baseline or timeout-audit decision, " +
+            "and for the run a sava-build upgrade owes"),
     Descriptor(PITEST_MODE, "label",
         "label a pitestModeSnapshot observation"),
     Descriptor(PRUNE_BASELINE_KEYS, "file",
@@ -678,6 +683,13 @@ internal object HardeningHelpText {
     }
 
     appendLine("Hardening tasks (installed plugin version)")
+    appendLine(
+        "The guide is HARDENING.md in https://github.com/sava-software/sava-build, at the tag that is " +
+            "the installed version's number (savaBuildIdentity prints the loaded coordinates; a local " +
+            "0.0.0-test publication has no tag, so read HARDENING.md at the gitCommit recorded in " +
+            "sava-build-0.0.0-test-provenance.tsv, beside the jar in the local repository it was " +
+            "resolved from, which is its exact source only where that file's gitState is clean). " +
+            "README.md there (Upgrading the plugin) gives the compare between two versions.")
     appendLine()
     appendLine("Read-only and certification workflows:")
     appendLine("  qualityGate                       tests plus every registered mutation suite")

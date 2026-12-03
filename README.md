@@ -217,7 +217,8 @@ a published artifact; read the loaded coordinates and SHA-256 separately.
 An empty `-PsavaBuildLocalRepo=` clears an inherited override in the consumer setup
 shown below.
 
-An upgrade owes every hardened project's mutation suites once, before the bump is pushed, unless
+An upgrade owes every hardened project's mutation suites once, with `-PnoMutationHistory`, before
+the bump is pushed, unless
 the files that changed between the two pins touch neither the PIT task nor
 what PIT is given: a release's notes are its commit subjects (and any BREAKING CHANGE
 footer) and rule nothing out, so the record to cite is the compare's file list,
