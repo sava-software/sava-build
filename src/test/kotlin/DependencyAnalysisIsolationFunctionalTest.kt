@@ -106,6 +106,25 @@ class DependencyAnalysisIsolationFunctionalTest {
   }
 
   @Test
+  fun `a classpath line that still names an older plugin version is raised to the constrained one`() {
+    val plugin = "com.autonomousapps:dependency-analysis-gradle-plugin"
+    val older = "3.20.4"
+    assertFalse(older == DependencyAnalysisFixture.version, "the constrained version is $older: name an older one")
+    fixture.write(Declaration.ALWAYS)
+    val settings = File(fixtureDir, "settings.gradle.kts")
+    val versionFree = "classpath(\"$plugin\")"
+    val text = settings.readText()
+    assertEquals(1, text.split(versionFree).size - 1, text)
+    settings.writeText(text.replace(versionFree, "classpath(\"$plugin:$older\")"))
+
+    val result = fixture.runner(":a:check").build()
+    assertEquals(TaskOutcome.SUCCESS, result.task(":a:checkModuleDirectivesScope")?.outcome, result.output)
+    val classpath = settingsClasspath(result.output)
+    assertTrue("$plugin:${DependencyAnalysisFixture.version}" in classpath, "$classpath")
+    assertFalse("$plugin:$older" in classpath, "$classpath")
+  }
+
+  @Test
   fun `with the always form a corrected module passes and the root aggregate runs`() {
     fixture.write(Declaration.ALWAYS, bRequires = DependencyAnalysisFixture.TRANSITIVE)
     val (cold, reused) = assertConfigurationCacheRoundTrip { fixture.runner(":b:check", "--warning-mode=fail").build() }

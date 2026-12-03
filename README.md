@@ -305,7 +305,8 @@ A build that wants the check puts the plugin on its settings classpath itself, i
 forms, and names no version: sava-build's published module constrains the plugin to the
 version sava-build is tested against (`dependency-analysis-gradle-plugin` in
 [`gradle/libs.versions.toml`](gradle/libs.versions.toml)), so the plugin moves with the build's
-sava-build version. In both forms,
+sava-build version. A `classpath` line that still names an older version, not a strict one,
+is raised to at least the constrained one. In both forms,
 [java-module-dependencies](https://github.com/gradlex-org/java-module-dependencies) registers
 `checkModuleDirectivesScope` in every module, `software.sava.build.check.dependencies` makes
 `check` depend on it, and the plugin's tasks exist.
