@@ -56,7 +56,7 @@ owes — not habit in either direction:
 | When | Command | What it proves |
 |---|---|---|
 | While working, up to and including the push | the module's `test` (or `--tests` for the touched classes); the project's `check` before the push | The change works. Unless it is a plugin upgrade's (two rows down), a push owes no `pitest<Suite>`, no `qualityGate` and no record upkeep, and a suite that is already red does not hold it. |
-| While working: expected after writing or rewriting logic whose wrong answer is silent and after a bug fix, optional elsewhere (below) | `pitest<Suite> -PmutateOnly=<class-globs> -PnoMutationHistory` over the classes being worked on | What that suite's tests do not catch yet in the code just written or fixed. The answer is tests. The run never holds a push; it skips the ratchet, so its listing also holds, unmarked, the mutants the record already accepts, and it supports no record decision. |
+| While working: expected after writing or rewriting logic whose wrong answer is silent and after a bug fix, optional elsewhere (below) | `pitest<Suite> -PmutateOnly=<class-globs> -PnoMutationHistory` over the classes being worked on | What that suite's tests do not catch yet in the code just written or fixed. The answer is tests. The run never holds a push; it skips the ratchet, so its listing also holds the mutants the record already accepts, marked by key, and it supports no record decision. |
 | Before the push of a plugin upgrade, unless the files that changed between the two pins touch neither the PIT task nor what PIT is given (the reachability rule below) | every `pitest<Suite>` of every hardened project, once, with `-PnoMutationHistory` | Every suite passes under the new plugin. One that run finds red is fixed before the push, whichever change left it red. |
 | Before a release. Only `hardeningCertify` may be left until after the release, and only where the repository's notes say that only its owner consumes its releases and the owner so decides (below) | `hardeningCertify` on every module, run locally; `verificationKeyStatus` from the root where a dependency verification policy is committed; an explicit local `fuzzAll -PmaxFuzzTime=<seconds> -PmaxParallelFuzzTargets=<count>` campaign when fuzz targets exist; JMH A/B vs the previous release where the project has a benchmarked performance contract | Every mutation result was freshly observed and provenance-bound; no key the policy trusts for every version has been revoked (README, Key status); nothing regressed anywhere; configured fuzz boundaries did not crash; applicable performance contracts did not regress. |
 
@@ -356,11 +356,13 @@ At a gate or between gates a scoped run is a tool for writing tests:
 `pitest<Suite> -PmutateOnly=<class-globs> -PnoMutationHistory` over the
 classes being worked on, read for what that suite's tests do not catch in the
 code just written or fixed and answered with tests. Its listing holds every
-unkilled mutant in the scope and does not mark the ones the suite's record
-already accepts, so look a listed mutant up in
-`config/pitest/<suite>-accepted.csv` before writing a test for it. The
-record's keys carry no line, so a key the listing holds more times than the
-record does still has a mutant the record does not accept. It is expected after writing or
+unkilled mutant in the scope and marks each row by whether the suite's record
+(`config/pitest/<suite>-accepted.csv`) accepts its key. A key carries no
+line, so a mark settles nothing about a mutant on a line just written or
+fixed, and where the listing holds a key more times than the record does it
+says how many of them are not in the record and cannot say which: compare the
+lines the row names with that key's `# line` tags in the record.
+It is expected after writing or
 rewriting logic whose wrong answer is silent, and after a bug fix. A wrong
 answer is silent when it is a wrong value or a wrong decision that raises
 nothing, so a test can run every line without checking the result. After a

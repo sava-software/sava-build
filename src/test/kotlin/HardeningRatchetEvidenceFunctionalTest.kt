@@ -20,10 +20,18 @@ class HardeningRatchetEvidenceFunctionalTest : HardeningRatchetFunctionalFixture
     )
     File(fixtureDir, "build/reports/pitest/encoding/.scoped").writeText("com.example.Codec\n")
 
-    // the ratchet is skipped: an in-scope survivor is listed, not failed
+    // the ratchet is skipped: an in-scope survivor is listed, not failed, and marked as one
+    // whose key the record accepts
     val output = runner("pitestEncodingVerify").build().output
     assertTrue(output.contains("SCOPED run"), "scoped notice missing:\n$output")
-    assertTrue(output.contains("1 unkilled in scope"), "scoped listing missing:\n$output")
+    assertTrue(
+      output.contains("1 unkilled in scope, 0 not in the accepted record (encoding-accepted.csv):"),
+      "scoped listing missing:\n$output"
+    )
+    assertTrue(
+      Regex("(?m)^  com\\.example\\.Codec,encode,MathMutator,SURVIVED.* \\[the record accepts this key]$").containsMatchIn(output),
+      "an accepted mutant was listed unmarked:\n$output"
+    )
 
     // The summary is printed before the scoped ratchet short-circuit. Keep the
     // caveat on the count itself, so it cannot be mistaken for the suite-wide
@@ -53,6 +61,84 @@ class HardeningRatchetEvidenceFunctionalTest : HardeningRatchetFunctionalFixture
       refused.contains("cannot be certified"),
       "scoped certification was not refused:\n$refused"
     )
+  }
+
+  @Test
+  fun `a scoped listing marks each row against the record by key, and never fails, warns or advises over it`() {
+    val mutant = "Codec.java,com.example.Codec,org.pitest.mutationtest.engine.gregor.mutators.MathMutator,%s,%d,SURVIVED,none"
+    fun scoped(vararg mutants: Pair<String, Int>): String {
+      writeReport(mutants.map { (method, line) -> mutant.format(method, line) }, "")
+      File(fixtureDir, "build/reports/pitest/encoding/.scoped").writeText("com.example.Codec\n")
+      return runner("pitestEncodingVerify").build().output
+    }
+    fun rows(output: String, method: String, mark: String) =
+        Regex("(?m)^  com\\.example\\.Codec,$method,MathMutator,SURVIVED.*${Regex.escape(mark)}$")
+            .findAll(output).count()
+    val accepts = " [the record accepts this key]"
+    val absent = " [not in the accepted record]"
+    val keyLimit = "\nA mark compares keys, and a key carries no line: it settles nothing about a mutant " +
+        "on a line just written or fixed."
+    // Every run of this fixture draws advisories that are older than the listing and not its own: one
+    // for the hand-written report's missing evidence manifest and, once a record file exists, two for
+    // that file's missing schema and toolchain binding. The listing's read of the record adds none.
+    val reportAdvisory = "  pitest 'encoding': report has no completed-run evidence manifest"
+    val recordAdvisories =
+        "$reportAdvisory, committed record is legacy-unversioned, committed record is legacy-toolchain-unbound"
+    fun advisories(output: String) =
+        output.lineSequence().dropWhile { !it.startsWith("hardening: ") }.drop(1).first()
+    val encodeAccepted = "com.example.Codec,encode,MathMutator,SURVIVED # untriaged # line %d\n"
+    writeFixture()
+
+    // no record: the listing as it always was
+    val unrecorded = scoped("encode" to 12)
+    assertTrue(unrecorded.contains("1 unkilled in scope:\n"), unrecorded)
+    assertFalse(unrecorded.contains("accepted record") || unrecorded.contains("the record accepts"), unrecorded)
+    assertFalse(unrecorded.contains(keyLimit), unrecorded)
+    assertEquals(reportAdvisory, advisories(unrecorded), unrecorded)
+
+    // The record holds a key more often than the listing does, at other lines than the listed one: the
+    // mark goes by the key alone, so the row is marked and the listing says what a mark cannot settle.
+    // The ordinary run warns of line drift over this record; a scoped run does not.
+    baselineFile().parentFile.mkdirs()
+    baselineFile().writeText(encodeAccepted.format(12) + encodeAccepted.format(14))
+    val mixed = scoped("encode" to 30, "decode" to 40)
+    assertTrue(mixed.contains("2 unkilled in scope, 1 not in the accepted record (encoding-accepted.csv):\n"), mixed)
+    assertEquals(1, rows(mixed, "encode", accepts), mixed)
+    assertEquals(1, rows(mixed, "decode", absent), mixed)
+    assertTrue(mixed.contains(keyLimit), mixed)
+    assertEquals(recordAdvisories, advisories(mixed), mixed)
+    assertFalse(mixed.contains("line drift"), mixed)
+
+    // a key the listing holds more often than the record does: a key carries no line, so each of its
+    // rows says how many are missing and none says which
+    val oneMissing = scoped("encode" to 12, "encode" to 14, "encode" to 16)
+    assertTrue(oneMissing.contains("3 unkilled in scope, 1 not in the accepted record (encoding-accepted.csv):\n"), oneMissing)
+    assertEquals(3, rows(oneMissing, "encode", " [1 of the 3 listed under this key is not in the accepted record]"), oneMissing)
+    assertTrue(oneMissing.contains(keyLimit), oneMissing)
+    baselineFile().writeText(encodeAccepted.format(12))
+    val twoMissing = scoped("encode" to 12, "encode" to 14, "encode" to 16)
+    assertTrue(twoMissing.contains("3 unkilled in scope, 2 not in the accepted record (encoding-accepted.csv):\n"), twoMissing)
+    assertEquals(3, rows(twoMissing, "encode", " [2 of the 3 listed under this key are not in the accepted record]"), twoMissing)
+
+    // no listed key is in the record: nothing is marked as accepted, so there is no limit to state
+    val fresh = scoped("decode" to 40)
+    assertTrue(fresh.contains("1 unkilled in scope, 1 not in the accepted record (encoding-accepted.csv):\n"), fresh)
+    assertEquals(1, rows(fresh, "decode", absent), fresh)
+    assertFalse(fresh.contains("the record accepts") || fresh.contains(keyLimit), fresh)
+
+    // a record that cannot be read costs the marks and nothing else: a scoped run settles nothing about the record
+    baselineFile().writeText("!sava-hardening-baseline-schema,99\ncom.example.Codec,encode,MathMutator,SURVIVED\n")
+    val unreadable = scoped("encode" to 12)
+    assertTrue(
+      unreadable.contains(
+        "1 unkilled in scope (encoding-accepted.csv could not be read, so no row is marked: " +
+            "unsupported accepted-baseline schema '99' at line 1 (expected '1')):\n"
+      ),
+      unreadable
+    )
+    assertFalse(unreadable.contains("the record accepts") || unreadable.contains("not in the accepted record"), unreadable)
+    assertFalse(unreadable.contains(keyLimit), unreadable)
+    assertEquals(recordAdvisories, advisories(unreadable), unreadable)
   }
 
   @Test

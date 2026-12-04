@@ -134,9 +134,9 @@ class HardeningDocumentationBoundaryTest {
           compactHardening.contains("When the affected suites are unclear, run `./gradlew qualityGate -PnoMutationHistory` from the Gradle root") &&
           compactHardening.contains("That run is made with `-PnoMutationHistory`: an assisted run can reuse statuses it did not observe, so its pass does not show that every status was observed under the new plugin") &&
           compactHardening.contains("A build-file hunk whose only effect on a consumer is to add or move a version constraint that the published module carries touches neither in a repository whose mutation runs do not resolve the constrained module") &&
-          compactHardening.contains("it skips the ratchet, so its listing also holds, unmarked, the mutants the record already accepts, and it supports no record decision") &&
-          compactHardening.contains("does not mark the ones the suite's record already accepts, so look a listed mutant up in `config/pitest/<suite>-accepted.csv` before writing a test for it") &&
-          compactHardening.contains("a key the listing holds more times than the record does still has a mutant the record does not accept") &&
+          compactHardening.contains("it skips the ratchet, so its listing also holds the mutants the record already accepts, marked by key, and it supports no record decision") &&
+          compactHardening.contains("marks each row by whether the suite's record (`config/pitest/<suite>-accepted.csv`) accepts its key. A key carries no line, so a mark settles nothing about a mutant on a line just written or fixed") &&
+          compactHardening.contains("where the listing holds a key more times than the record does it says how many of them are not in the record and cannot say which: compare the lines the row names with that key's `# line` tags in the record") &&
           compactHardening.contains("the plugin's summary line (`N/M detected`) counts it") &&
           compactHardening.contains("No other push owes a mutation run, a `qualityGate` or a record update, or waits on a suite that is already red") &&
           compactHardening.contains("No suite is owed per commit, per amend or per review round") &&

@@ -3841,11 +3841,55 @@ hardening.mutation.all {
                   "report. Re-run $evidencePitestTaskPath without -PmutateOnly first."
           )
         }
+        // The ratchet is skipped, but the reader still has to tell a mutant the record
+        // already accepts from one that wants a test. The record is read for that mark
+        // alone: nothing here fails, warns or is recorded as an advisory, and a record
+        // that cannot be read costs the marks and nothing else, since a scoped run
+        // settles nothing about the record.
+        //
+        // A mark compares line-less keys. No line check is added to it: an acceptance
+        // argued for the code as it was matches a mutant on the line a fix just changed
+        // by key and by '# line' tag alike, so no check could vouch for the rows a scoped
+        // run is read for, while one would flag every row below an edit. The listing
+        // states that limit instead.
+        val record = if (!baselineFile.isFile) null else runCatching {
+          BaselineDocument.parse(baselineFile.readText()).rows.map { it.key }
+        }
+        val accepted = record?.getOrNull()
+        val acceptedCounts = accepted.orEmpty().groupingBy { it }.eachCount()
+        val listedCounts = current.groupingBy { it }.eachCount()
+        fun recordMark(row: String): String {
+          if (accepted == null) return ""
+          val listed = listedCounts.getValue(row)
+          val missing = listed - (acceptedCounts[row] ?: 0)
+          return when {
+            missing <= 0 -> " [the record accepts this key]"
+            missing == listed -> " [not in the accepted record]"
+            else ->
+                " [$missing of the $listed listed under this key " +
+                    "${if (missing == 1) "is" else "are"} not in the accepted record]"
+          }
+        }
+        val againstRecord = when {
+          record == null -> ""
+          accepted == null ->
+              " (${baselineFile.name} could not be read, so no row is marked: " +
+                  "${record.exceptionOrNull()?.message})"
+          else ->
+              ", ${multisetDiff(current, accepted).size} not in the accepted record " +
+                  "(${baselineFile.name})"
+        }
+        val keyLimit =
+            if (current.none { it in acceptedCounts }) ""
+            else "\nA mark compares keys, and a key carries no line: it settles nothing " +
+                "about a mutant on a line just written or fixed."
         logger.lifecycle(
             "pitest '$suiteName': SCOPED run (-PmutateOnly=$scope) — ratchet skipped; " +
                 (if (current.isEmpty()) "nothing unkilled in scope"
-                else "${current.size} unkilled in scope:\n" +
-                    current.joinToString("\n") { row -> "  $row${describe(row)}${siblingHint(row)}" })
+                else "${current.size} unkilled in scope$againstRecord:\n" +
+                    current.joinToString("\n") { row ->
+                      "  $row${describe(row)}${siblingHint(row)}${recordMark(row)}"
+                    } + keyLimit)
         )
         return@doLast
       }
