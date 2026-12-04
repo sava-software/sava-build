@@ -39,8 +39,27 @@ jobs:
                       it instanceof UnresolvedDependencyResult
                   }
                   if (!unresolved.empty) {
+                      // Throwing here ends the build before Gradle says why a dependency did not
+                      // resolve, so the message carries each one's causes. Gradle gives a failure one
+                      // cause for each repository it tried. They are asked for by method name: the
+                      // type that declares them is internal to Gradle, and a script that named it
+                      // would stop compiling, on every run, with a Gradle that moved it.
+                      def reasons = unresolved.collect { dependency ->
+                          def messages = []
+                          def seen = Collections.newSetFromMap(new IdentityHashMap())
+                          def pending = [dependency.failure] as LinkedList
+                          while (!pending.empty) {
+                              def failure = pending.pop()
+                              if (failure == null || !seen.add(failure)) continue
+                              messages << (failure.message ?: failure.class.name)
+                              def causes = failure.respondsTo('getCauses') ? failure.causes : [failure.cause]
+                              causes.toList().reverse().each { pending.push(it) }
+                          }
+                          "  " + dependency.attempted.displayName + "\n" +
+                              messages.collect { "    " + it.readLines().join("\n    ") }.join("\n")
+                      }
                       throw new GradleException("Cannot submit an incomplete dependency graph for " +
-                          dependencies.path + ": " + unresolved.collect { it.attempted.displayName }.join(", "))
+                          dependencies.path + ":\n" + reasons.unique().join("\n"))
                   }
               }
           })
