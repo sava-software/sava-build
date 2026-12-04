@@ -1,9 +1,12 @@
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assumptions.assumeFalse
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import software.sava.build.hardening.PrunePreviewState
 import java.io.File
+import java.nio.file.FileSystems
 import java.nio.file.Files
 
 /** Report validity, exclusion audits, and committed mutation provenance. */
@@ -63,6 +66,15 @@ class HardeningRatchetEvidenceFunctionalTest : HardeningRatchetFunctionalFixture
     )
   }
 
+  // Every scoped run of this fixture draws advisories that are older than the listing and not its own: one
+  // for the hand-written report's missing evidence manifest and, once a record file exists, two for
+  // that file's missing schema and toolchain binding. The listing's read of the record adds none.
+  private val reportAdvisory = "  pitest 'encoding': report has no completed-run evidence manifest"
+  private val recordAdvisories =
+      "$reportAdvisory, committed record is legacy-unversioned, committed record is legacy-toolchain-unbound"
+  private fun advisories(output: String) =
+      output.lineSequence().dropWhile { !it.startsWith("hardening: ") }.drop(1).first()
+
   @Test
   fun `a scoped listing marks each row against the record by key, and never fails, warns or advises over it`() {
     val mutant = "Codec.java,com.example.Codec,org.pitest.mutationtest.engine.gregor.mutators.MathMutator,%s,%d,SURVIVED,none"
@@ -78,14 +90,6 @@ class HardeningRatchetEvidenceFunctionalTest : HardeningRatchetFunctionalFixture
     val absent = " [not in the accepted record]"
     val keyLimit = "\nA mark compares keys, and a key carries no line: it settles nothing about a mutant " +
         "on a line just written or fixed."
-    // Every run of this fixture draws advisories that are older than the listing and not its own: one
-    // for the hand-written report's missing evidence manifest and, once a record file exists, two for
-    // that file's missing schema and toolchain binding. The listing's read of the record adds none.
-    val reportAdvisory = "  pitest 'encoding': report has no completed-run evidence manifest"
-    val recordAdvisories =
-        "$reportAdvisory, committed record is legacy-unversioned, committed record is legacy-toolchain-unbound"
-    fun advisories(output: String) =
-        output.lineSequence().dropWhile { !it.startsWith("hardening: ") }.drop(1).first()
     val encodeAccepted = "com.example.Codec,encode,MathMutator,SURVIVED # untriaged # line %d\n"
     writeFixture()
 
@@ -139,6 +143,58 @@ class HardeningRatchetEvidenceFunctionalTest : HardeningRatchetFunctionalFixture
     assertFalse(unreadable.contains("the record accepts") || unreadable.contains("not in the accepted record"), unreadable)
     assertFalse(unreadable.contains(keyLimit), unreadable)
     assertEquals(recordAdvisories, advisories(unreadable), unreadable)
+  }
+
+  @Test
+  fun `a scoped listing gives the failure for a record the process may not read`() {
+    assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"))
+    writeFixture()
+    baselineFile().parentFile.mkdirs()
+    baselineFile().writeText("com.example.Codec,encode,MathMutator,SURVIVED # untriaged # line 12\n")
+    writeReport(
+      listOf("Codec.java,com.example.Codec,org.pitest.mutationtest.engine.gregor.mutators.MathMutator,encode,12,SURVIVED,none"),
+      ""
+    )
+    File(fixtureDir, "build/reports/pitest/encoding/.scoped").writeText("com.example.Codec\n")
+    val record = baselineFile().toPath()
+    val mode = Files.getPosixFilePermissions(record)
+    Files.setPosixFilePermissions(record, emptySet())
+    try {
+      // root reads a file of any mode
+      assumeFalse(Files.isReadable(record))
+      val output = runner("pitestEncodingVerify").build().output
+      // the message of a file-system failure is the path alone, so the clause carries the exception
+      assertTrue(
+        Regex(
+          "1 unkilled in scope \\(encoding-accepted\\.csv could not be read, so no row is marked: " +
+              "java\\.nio\\.file\\.AccessDeniedException: [^\\r\\n]*/config/pitest/encoding-accepted\\.csv\\):\n"
+        ).containsMatchIn(output),
+        output
+      )
+      assertFalse(output.contains("the record accepts") || output.contains("not in the accepted record"), output)
+      assertEquals(recordAdvisories, advisories(output), output)
+    } finally {
+      Files.setPosixFilePermissions(record, mode)
+    }
+  }
+
+  @Test
+  fun `a scoped run with nothing unkilled does not read the record`() {
+    writeFixture()
+    baselineFile().parentFile.mkdirs()
+    // A failure the listing catches prints nothing when there is no row to mark, so only one it does not
+    // catch tells a read from none: a '# line' tag this long overflows the stack in the parser's pattern.
+    baselineFile().writeText(
+      "com.example.Codec,encode,MathMutator,SURVIVED # untriaged # line 1" + ", 1".repeat(50_000) + "\n"
+    )
+    writeReport(
+      listOf("Codec.java,com.example.Codec,org.pitest.mutationtest.engine.gregor.mutators.MathMutator,encode,12,KILLED,none"),
+      ""
+    )
+    File(fixtureDir, "build/reports/pitest/encoding/.scoped").writeText("com.example.Codec\n")
+
+    val output = runner("pitestEncodingVerify").build().output
+    assertTrue(output.contains("ratchet skipped; nothing unkilled in scope"), output)
   }
 
   @Test

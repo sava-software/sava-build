@@ -3852,10 +3852,26 @@ hardening.mutation.all {
         // by key and by '# line' tag alike, so no check could vouch for the rows a scoped
         // run is read for, while one would flag every row below an edit. The listing
         // states that limit instead.
-        val record = if (!baselineFile.isFile) null else runCatching {
-          BaselineDocument.parse(baselineFile.readText()).rows.map { it.key }
+        //
+        // Only what the file can cause is caught. Any other failure is not the record's
+        // and is not reported as one, so with no row to mark the record is not read.
+        var unread: String? = null
+        val accepted: List<String>? = if (current.isEmpty()) null else try {
+          BaselineFiles.readRegularFileSnapshot(evidenceProjectDir, baselineFile)?.let { bytes ->
+            BaselineDocument.parse(bytes.toString(Charsets.UTF_8)).rows.map { it.key }
+          }
+        } catch (e: java.nio.channels.ClosedByInterruptException) {
+          // Gradle interrupts this thread when the build is cancelled, and the channel
+          // reports that as an I/O failure
+          throw e
+        } catch (e: java.io.IOException) {
+          // a file-system failure's message is the path alone
+          unread = e.toString()
+          null
+        } catch (e: IllegalArgumentException) {
+          unread = e.message ?: e.toString()
+          null
         }
-        val accepted = record?.getOrNull()
         val acceptedCounts = accepted.orEmpty().groupingBy { it }.eachCount()
         val listedCounts = current.groupingBy { it }.eachCount()
         fun recordMark(row: String): String {
@@ -3871,10 +3887,9 @@ hardening.mutation.all {
           }
         }
         val againstRecord = when {
-          record == null -> ""
-          accepted == null ->
-              " (${baselineFile.name} could not be read, so no row is marked: " +
-                  "${record.exceptionOrNull()?.message})"
+          unread != null ->
+              " (${baselineFile.name} could not be read, so no row is marked: $unread)"
+          accepted == null -> ""
           else ->
               ", ${multisetDiff(current, accepted).size} not in the accepted record " +
                   "(${baselineFile.name})"
