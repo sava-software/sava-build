@@ -32,22 +32,8 @@ AC1A3DD4471FE0F6EA28300F1BA25353622A192B ArcMutate signer, publisher identity un
 1DE5E75F1040F8B0DC3A4320F2B5B2B1B9B1180A re2j signer (James Ring): keys.openpgp.org verifies the identity, but re2j's publisher names no fingerprint
 49CF4E3B2996BE658A57DD39655CCC51B9BD2C38 conscrypt signer (Juerg Wullschleger), publisher identity unauthenticated
 
-# Keys that signed old releases in the fixtures' graphs and must not vouch for new ones: expired
-# keys, DSA-1024 keys (about 80 bits of security, whoever still signs with them), revoked keys and
-# retired release managers' keys; a new version under any of them is a reason to stop.
-1BD97A6A154E7810EE0BC832E2F38302C8075E3D Gradle Inc. publishing key, revoked 2026-08-08 as superseded (gradle.org/keys); signed foojay-resolver 1.0.0 while active
-0CDE80149711EB46DFF17AE421A24B3F8B0F594A expired key
-808D78B17A5A2D7C3668E31FBFFC9B54721244AD expired key
-44FBDBBC1A00FE414F1C1873586654072EAD6677 DSA-1024 key
-517B94F8D0A46317A28D8AB30DA8A5EC02D11EAD DSA-1024 key
-2E3A1AFFE42B5F53AF19F780BCF4173966770193 expired key
-41A1A08C62FCA78B79D3081164A16FAAEC16A4BE release-manager key of an old release
-694621A7227D8D5289699830ABE9F3126BB741C1 release-manager key of an old release
-
-# In no current policy of the fleet; ravina's held all three, at these versions, from its 21.8.0
-# adoption (bee6c0b) until a trim (e3db703). The JMH version override test resolves jmh-core
-# 1.36, whose commons-math3 3.2 and parent POMs date from 2013. Apache publishes each fingerprint
-# (downloads.apache.org/commons/KEYS and downloads.apache.org/maven/KEYS, read 2026-11-12).
-12D16069219C90212A974D119AE296FD02E9F65B release-manager key of an old release (Luc Maisonobe; commons-math3 3.2)
-D6F1BC78607808EC8E9F69437A8860944FAD5F62 release-manager key of an old release (Sebastian Bazley; commons-parent 28)
-F254B35617DC255D9344BCFA873A8E86B4372146 DSA-1024 key (Olivier Lamy; org.apache:apache 13)
+# Keys that must not vouch are not listed: sava-build's own list names them
+# (src/main/kotlin/software/sava/build/verification/MustNotVouchKeys.kt), no rule trusts them, and
+# the policy admits each file they signed by SHA-256. Three of those releases are in no current
+# policy of the fleet: the JMH version override test resolves jmh-core 1.36, whose commons-math3
+# 3.2 and parent POMs (commons-parent 28, org.apache:apache 13) date from 2013.

@@ -14,8 +14,8 @@ import java.net.URLDecoder
 
 /**
  * verificationKeyStatus against a key server in this JVM that answers HKP's machine-readable
- * get with the fixture keys: a revoked key trusted for every version fails the task, after the
- * receipt is written; the same key at exact versions, an expired key and a key no server holds
+ * get with the fixture keys: a revoked key that a rule trusts fails the task, for every version
+ * or at exact ones, after the receipt is written; an expired key and a key no server holds
  * warn; a repository with no policy has nothing to check. The fixture trusts the keys with
  * signature verification off, since the status check reads the policy's rules, not the
  * artifacts; the policy is the fixture's own, so every run goes through
@@ -152,7 +152,7 @@ class KeyStatusFunctionalTest {
     )
     val result = fails("verificationKeyStatus")
     assertEquals(TaskOutcome.FAILED, result.task(":verificationKeyStatus")?.outcome, result.output)
-    assertTrue(result.output.contains("Revoked key(s) trusted for every version (sava-build's README, Verifying sava artifacts, Key status, says what to do):"), result.output)
+    assertTrue(result.output.contains("Revoked key(s) the policy still trusts (sava-build's README, Verifying sava artifacts, Key status, says what to do):"), result.output)
     assertTrue(result.output.contains("  - $revoked (Revoked Fixture <revoked@fixture.invalid>) revoked, revoked 2026-10-31T"), result.output)
     assertTrue(result.output.contains(": key status fixture; trusted for every version of group=\"org.example\" name=\"revoked\""), result.output)
     assertTrue(result.output.contains("verificationKeyStatus: 3 trusted key(s) checked on http://127.0.0.1:${server.address.port}: 1 current, 1 expired, 1 revoked, 0 on no server, 0 undecided; receipt "), result.output)
@@ -169,28 +169,36 @@ class KeyStatusFunctionalTest {
   }
 
   @Test
-  fun `a revoked key at exact versions, an expired key and a key no server holds warn, and the task runs every time`() {
+  fun `a revoked key at exact versions fails the task too`() {
+    // A key that must not vouch has no rule, so an exact version is no answer to a revocation.
+    writeFixture("""<trusted-key id="$revoked" group="org.example" name="revoked" version="1.0"/>""")
+    val result = fails("verificationKeyStatus")
+    assertEquals(TaskOutcome.FAILED, result.task(":verificationKeyStatus")?.outcome, result.output)
+    assertTrue(result.output.contains("Revoked key(s) the policy still trusts (sava-build's README, Verifying sava artifacts, Key status, says what to do):"), result.output)
+    assertTrue(result.output.contains("; trusted at exact versions of group=\"org.example\" name=\"revoked\" version=\"1.0\""), result.output)
+    assertEquals(listOf("REVOKED", "false"), receiptRows().getValue(revoked).subList(2, 4))
+  }
+
+  @Test
+  fun `an expired key and a key no server holds warn, and the task runs every time`() {
     writeFixture(
       """
-              <trusted-key id="$revoked" group="org.example" name="revoked" version="1.0"/>
               <trusted-key id="$expired" group="dev.cel"/>
               <trusted-key id="$unknown" group="org.unknown"/>
       """.trimIndent()
     )
     val result = run("verificationKeyStatus")
     assertEquals(TaskOutcome.SUCCESS, result.task(":verificationKeyStatus")?.outcome, result.output)
-    assertTrue(result.output.contains("3 trusted key(s) checked on http://127.0.0.1:${server.address.port}: 0 current, 1 expired, 1 revoked, 1 on no server, 0 undecided;"), result.output)
-    assertTrue(result.output.contains("verificationKeyStatus: $revoked (Revoked Fixture <revoked@fixture.invalid>) revoked, revoked 2026-10-31T"), result.output)
-    assertTrue(result.output.contains("; trusted at exact versions of group=\"org.example\" name=\"revoked\" version=\"1.0\""), result.output)
+    assertTrue(result.output.contains("2 trusted key(s) checked on http://127.0.0.1:${server.address.port}: 0 current, 1 expired, 0 revoked, 1 on no server, 0 undecided;"), result.output)
+    assertTrue(result.output.contains("verificationKeyStatus: $expired (") && result.output.contains(") expired, expires 2025-01-19T"), result.output)
     assertTrue(result.output.contains("verificationKeyStatus: $unknown absent: no key server holds this key; trusted for every version of group=\"org.unknown\""), result.output)
     val rows = receiptRows()
-    assertEquals(listOf("REVOKED", "false"), rows.getValue(revoked).subList(2, 4))
     assertEquals(listOf("ABSENT", "true", "", "", "", "no key server holds this key", "", ""), rows.getValue(unknown).subList(2, 10))
     // untracked: a second run asks the servers again, under a reused configuration cache
     val again = run("verificationKeyStatus")
     assertEquals(TaskOutcome.SUCCESS, again.task(":verificationKeyStatus")?.outcome, again.output)
     assertTrue(again.output.contains("Configuration cache entry reused."), again.output)
-    assertEquals(6, requests.size, requests.toString())
+    assertEquals(4, requests.size, requests.toString())
   }
 
   @Test

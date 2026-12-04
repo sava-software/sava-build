@@ -14,8 +14,8 @@ import org.gradle.api.tasks.UntrackedTask
  * `--write-verification-metadata` output is only a candidate for it. A regeneration can widen
  * trust (it promotes artifact-level keys to group-wide rules), narrow it (a version attribute
  * or a per-artifact key that fails the next bump), write ignored-key fallbacks for keys it
- * could not find, replace a standalone build's symlinks with diverging copies, and it drops
- * XML comments. This task checks the policy's invariants, [VerificationPolicyRules], so none
+ * could not find, draft a rule again for a key that must not vouch, replace a standalone
+ * build's symlinks with diverging copies, and it drops XML comments. This task checks the policy's invariants, [VerificationPolicyRules], so none
  * of that can land unseen. It reads the checkout as it is, the committed files and the direct
  * child directories' settings scripts: a verification mode passed on the command line or set
  * in `~/.gradle` is beyond its reach. A repository with no policy, and no keyring, list or
@@ -35,7 +35,9 @@ abstract class VerificationPolicyTask : DefaultTask() {
   @TaskAction
   fun check() {
     val root = rootDirectory.get().asFile
-    val problems = VerificationPolicyRules.problems(root, VerificationPolicyRules.standaloneBuilds(root))
+    val problems = VerificationPolicyRules.problems(root, VerificationPolicyRules.standaloneBuilds(root), { GradleKeyring.read(it) }) {
+      logger.warn(it)
+    }
     if (problems.isNotEmpty()) {
       throw GradleException(
         "Dependency verification policy problems (${VerificationPolicyRules.README} explains the rules):\n" +

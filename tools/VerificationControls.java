@@ -18,6 +18,8 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
@@ -291,6 +293,39 @@ public final class VerificationControls {
     policy(pinnedUntrusted, checksum("untrusted"), groupTrust, true);
     run("untrusted-signature-pinned-checksum-refused", pinnedUntrusted, "untrusted", "not in your trusted key list");
 
+    // Only a key ignored on the file lets its checksum admit it, which is the form for a key that must
+    // not vouch. The checksum is then all that decides: a wrong one refuses, none refuses, and a rule
+    // trusting the same key does not bring the signature back for that file. The 40-digit id is
+    // matched through the keyring, so without the key's block the file is refused.
+    final var ignored = "<ignored-keys><ignored-key id=\"" + keys.get(1) + "\"/></ignored-keys>";
+    final var ignoredDigest = sha256(artifacts.get("untrusted"));
+    final var hashOnly = project("ignored-key-build", "untrusted");
+    policy(hashOnly, entry("untrusted", ignored + sha(ignoredDigest)), groupTrust, true);
+    run("ignored-key-pinned-checksum-accepted", hashOnly, "untrusted", null);
+    policy(hashOnly, entry("untrusted", ignored + sha("0".repeat(64))), groupTrust, true);
+    run("ignored-key-wrong-checksum-refused", hashOnly, "untrusted", "Expected a sha256 checksum");
+    policy(hashOnly, entry("untrusted", ignored), groupTrust, true);
+    run("ignored-key-without-checksum-refused", hashOnly, "untrusted", MISSING_CHECKSUM);
+    // With no checksum the two readings part: the rule alone would admit the file, the ignore refuses it.
+    final var ownTrust = "<trusted-keys><trusted-key id=\"" + keys.get(1) + "\" group=\"fixture\"/></trusted-keys>";
+    policy(hashOnly, "", ownTrust, true);
+    run("its-own-rule-alone-accepted", hashOnly, "untrusted", null);
+    policy(hashOnly, entry("untrusted", ignored), ownTrust, true);
+    run("ignored-key-outranks-its-own-rule", hashOnly, "untrusted", MISSING_CHECKSUM);
+    policy(hashOnly, entry("untrusted", ignored + sha(ignoredDigest)), groupTrust, true);
+    Files.write(hashOnly.resolve("gradle/verification-keyring.keys"), gpg("--armor", "--export", keys.getFirst()));
+    run("ignored-key-fingerprint-needs-its-keyring-block", hashOnly, "untrusted", "couldn't be found in local key file");
+    // Gradle takes no key from a keyring block it cannot read, nor from the blocks after it: with the block
+    // before the ignored key's cut short inside valid armor, a build with no cached keys has nothing for the
+    // fingerprint to match. The same two blocks whole are the control.
+    final var firstBlock = new String(gpg("--armor", "--export", keys.getFirst()), StandardCharsets.US_ASCII);
+    final var secondBlock = new String(gpg("--armor", "--export", keys.get(1)), StandardCharsets.US_ASCII);
+    policy(hashOnly, entry("untrusted", ignored + sha(ignoredDigest)), groupTrust, true);
+    Files.writeString(hashOnly.resolve("gradle/verification-keyring.keys"), firstBlock + "\n" + secondBlock);
+    run("ignored-key-in-a-second-keyring-block-accepted", hashOnly, "untrusted", null);
+    Files.writeString(hashOnly.resolve("gradle/verification-keyring.keys"), cutShort(firstBlock) + "\n" + secondBlock);
+    run("ignored-key-lost-behind-a-damaged-keyring-block", hashOnly, "untrusted", "couldn't be found in local key file");
+
     final var outer = project("outer", "unsigned");
     final var inner = project("outer/included", "unsigned");
     Files.writeString(outer.resolve("settings.gradle"), "rootProject.name='outer'\nincludeBuild('included')\n");
@@ -348,6 +383,32 @@ public final class VerificationControls {
         """.formatted(signatures, trust, entries)
     );
     Files.write(directory.resolve("verification-keyring.keys"), gpg("--armor", "--export", keys.get(0), keys.get(1)));
+  }
+
+  /** An armored block with its packet stream cut in half and its armor made whole again, checksum line included. */
+  private static String cutShort(final String armored) {
+    final var lines = armored.lines().toList();
+    final int blank = lines.indexOf("");
+    final var body = new StringBuilder();
+    for (int i = blank + 1; i < lines.size() && !lines.get(i).startsWith("=") && !lines.get(i).startsWith("-----"); ++i) {
+      body.append(lines.get(i));
+    }
+    final byte[] whole = Base64.getDecoder().decode(body.toString());
+    final byte[] half = Arrays.copyOf(whole, whole.length / 2);
+    int crc = 0xB704CE; // RFC 4880, section 6.1
+    for (final byte b : half) {
+      crc ^= (b & 0xFF) << 16;
+      for (int bit = 0; bit < 8; ++bit) {
+        crc <<= 1;
+        if ((crc & 0x1000000) != 0) {
+          crc ^= 0x1864CFB;
+        }
+      }
+    }
+    final var checksum = Base64.getEncoder().encodeToString(new byte[]{(byte) (crc >> 16), (byte) (crc >> 8), (byte) crc});
+    return String.join("\n", lines.subList(0, blank + 1)) + "\n"
+        + Base64.getMimeEncoder(64, new byte[]{'\n'}).encodeToString(half) + "\n=" + checksum
+        + "\n-----END PGP PUBLIC KEY BLOCK-----\n";
   }
 
   private static String entry(final String name, final String value) {

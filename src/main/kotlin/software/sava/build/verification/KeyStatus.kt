@@ -15,8 +15,8 @@ import javax.xml.parsers.DocumentBuilderFactory
  * What a key server says today about each key a verification policy trusts. Gradle verifies a
  * signature against the committed keyring and nothing else: it checks neither revocation nor
  * expiry, and the keyring its export writes cannot even hold a revocation certificate. So a key
- * its publisher has revoked keeps vouching for every new release until the policy's reviewer
- * version-scopes it; this check is how the reviewer learns of it.
+ * its publisher has revoked keeps vouching for every release its rule covers until the policy's
+ * reviewer takes the rule away; this check is how the reviewer learns of it.
  */
 object KeyStatus {
 
@@ -42,8 +42,12 @@ object KeyStatus {
     /** No server copy carries a self-signature over the primary, so nothing is known of its expiry. */
     val unknownExpiry: Boolean = false,
   ) {
-    /** A revoked key still trusted for every version fails, and so does a key a server left undecided: a question not answered is not a pass. The rest warn. */
-    val fails: Boolean get() = (state == State.REVOKED && key.versionFree) || state == State.UNDECIDED
+    /**
+     * A revoked key any rule still trusts fails, at exact versions too: a key that must not vouch has no rule (its files are
+     * admitted by checksum), so a rule for a revoked key is a revocation nobody answered. So does a key a server left undecided:
+     * a question not answered is not a pass. The rest warn.
+     */
+    val fails: Boolean get() = state == State.REVOKED || state == State.UNDECIDED
     val warns: Boolean get() = !fails && (state != State.CURRENT || subkeyNotes.isNotEmpty() || unknownExpiry)
   }
 

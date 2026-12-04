@@ -205,11 +205,12 @@ class FixtureVerificationTest {
     assertEquals(Regex("-----BEGIN PGP PUBLIC KEY BLOCK-----").findAll(keyring).count(), keys.size, "every armored block must be read as one key")
     val labels = Regex("(?m)^pub\\s+([0-9A-F]{16})\\s*$").findAll(keyring).map { it.groupValues[1] }.toList()
     assertEquals(labels, keys.map { it.fingerprint.takeLast(16) }, "each block's pub label must be its primary key's, in file order")
-    val named = KeyStatus.trustedKeys(committed("verification-metadata.xml")).map { it.id }.toSet()
+    val metadata = committed("verification-metadata.xml")
+    val named = KeyStatus.trustedKeys(metadata).map { it.id }.toSet() + ignoredKeyIds(metadata)
     val orphans = keys.filter { key -> key.fingerprints.none { it in named } }.map { "pub ${it.fingerprint.takeLast(16)} ${it.userIds}" }
-    assertEquals(emptyList<String>(), orphans, "keyring blocks no trusted-key rule names")
+    assertEquals(emptyList<String>(), orphans, "keyring blocks no trusted-key rule and no ignored key names")
     val missing = named - keys.flatMap { it.fingerprints }.toSet()
-    assertEquals(emptySet<String>(), missing, "trusted-key rules whose key no keyring block holds, as primary or subkey")
+    assertEquals(emptySet<String>(), missing, "trusted or ignored keys that no keyring block holds, as primary or subkey")
   }
 
   @Test

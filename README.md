@@ -626,15 +626,47 @@ The policy trusts, and nothing else:
   ```
 
 - **Keys listed in `gradle/verification/version-scoped-keys.txt`**, one key per line with
-  the reason, trusted only at the exact versions in the policy: keys listed as
-  unauthenticated, the PIT and ArcMutate signers and any library signer that neither source
-  above authenticates, and keys listed as expired, DSA-1024 or a retired release manager's,
-  which signed old releases in the graph and must not vouch for new ones. A bump under a key
-  listed as unauthenticated moves the version after the release is checked, as step 2 of
-  Adopting and updating says how, unless its line gives a reason to stop; a new release
-  under a key that must not vouch is a reason to stop and find out why an old key signed
-  it. Every repository with a policy has the file, comments alone when no key is
-  version-scoped.
+  the reason, trusted only at the exact versions in the policy: the PIT and ArcMutate
+  signers and any library signer that neither source above authenticates. A bump under such
+  a key moves the version after the release is checked, as step 2 of Adopting and updating
+  says how, unless its line gives a reason to stop. Every repository with a policy has the
+  file, comments alone when no key is version-scoped.
+- **No key that must not vouch**: a key that signed old releases the graph still resolves
+  and should sign nothing new, being expired, revoked or superseded, a DSA-1024 key, or a
+  retired release manager's (an expired key its publisher still signs with is not one, and
+  [Key status](#key-status) warns about it). Gradle sees neither a revocation nor an expiry,
+  and a signature's date is written by its signer, so whoever holds such a key can sign other
+  bytes at any coordinates a rule covers: an exact version does not bind the bytes. The
+  policy has no rule for one, and admits each file it signed by SHA-256 alone, in an entry
+  that ignores the key on that file:
+
+  ```xml
+  <component group="org.jetbrains" name="annotations" version="13.0">
+     <artifact name="annotations-13.0.jar">
+        <ignored-keys>
+           <ignored-key id="2E3A1AFFE42B5F53AF19F780BCF4173966770193"/>
+        </ignored-keys>
+        <sha256 value="ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478" origin="repo.maven.apache.org" reason="Signed by a key that must not vouch"/>
+     </artifact>
+  </component>
+  ```
+
+  The id is the 40-digit fingerprint of the key that signed, the one a rule for it carried
+  (a subkey's where a subkey signed), and Gradle matches it only through the keyring, so the
+  key's block stays there. The checksum's `reason` begins `Signed by a key that must not
+  vouch`: a write run writes the same shape, under reasons of its own, for a file whose
+  signature did not verify, and the guard takes the reason as the mark of a reviewed entry.
+  An entry holds the ignored keys and the one checksum and nothing else, and a file has one
+  entry, because Gradle admits a file under any SHA-256 value any entry for it offers. Keeping
+  the rule and adding checksums beside it would not do: Gradle then still admits on the key
+  any file of that version the entries miss (a `.module` file, a pom served without its
+  marker, a sources jar), and only without the rule is a file with no entry refused.
+  sava-build's settings plugin carries the list of these keys
+  ([MustNotVouchKeys.kt](src/main/kotlin/software/sava/build/verification/MustNotVouchKeys.kt)),
+  which no edit in a repository shortens. A repository that meets one the list does not name
+  writes `must-not-vouch` after the fingerprint in its version-scoped list, ahead of the
+  reason, and the guard then holds that key to the same form. Step 2 of
+  [Adopting and updating](#adopting-and-updating) says how a key is converted.
 - **SHA-256 checksums** for artifacts that are not signed, such as the jmh plugin in a
   repository with a benchmark build (its jar, module metadata, marker POM and sources jar; see
   [`feature.jmh`](#project-plugins)) and in sava-build itself, whose compile-only dependency
@@ -643,17 +675,23 @@ The policy trusts, and nothing else:
   each reviewed before it is pinned.
 - Key servers are off (`<key-servers enabled="false"/>`), so keys come only from the
   committed keyring; `verify-metadata` and `verify-signatures` are true and `keyring-format`
-  armored; there are no ignored keys and no `trusted-artifacts` exemptions.
+  armored; a key is ignored only on a file whose key must not vouch, and there are no
+  `trusted-artifacts` exemptions.
 
 Start a repository from the keys this repository and the adopted consumers trust (sava, ravina,
 idl-clients, idl-src-gen), never from a bulk copy of a policy, since every graph differs: ArcMutate appears only where
 `arcmutate-licence.txt` exists, and a cold cache fetches BOM and parent POMs a warm one has.
 Trim per rule, not per key: a key the graph meets keeps only the scopes the graph resolves
 (a write run from an empty `<trusted-keys/>` with the fleet's keyring names them), a key the
-graph never meets leaves with its keyring block and any list line, and the proof that nothing
-was lost is a write run over the trimmed files that changes nothing, then step 4's run of
-every build from an empty `GRADLE_USER_HOME`. A key a trim dropped comes back from git
-history, its exact-version rule, its list line and its keyring block together
+graph never meets leaves with its keyring block and any list line, a key that must not vouch
+with its entries and its block once nothing it signed is resolved (a `must-not-vouch` line the
+repository wrote for it stays, since it is then all that keeps a later write from bringing the
+key back as a rule), and the proof that nothing
+was lost is a write run over the trimmed files that changes nothing but the rules it drafts
+for keys that must not vouch (step 3), then step 4's run of every build from an empty
+`GRADLE_USER_HOME`. A key a trim dropped comes back from git
+history, its exact-version rule, its list line and its keyring block together, or for a key
+that must not vouch its entries and its block
 (`git show <trim commit> -- gradle/verification-metadata.xml gradle/verification-keyring.keys gradle/verification/version-scoped-keys.txt | git apply -R`
 reverses everything that commit dropped from those files, so keep only that key's rule,
 line and block, or trim such a chain in a commit of its own, and review the result), never
@@ -664,8 +702,7 @@ which the guard refuses; the guard's widening fixes, drop the version or trust t
 publisher's group or module, are for a current key the publisher confirms or gradle/gradle
 corroborates and never for a key that must not vouch, whoever corroborates it (gradle/gradle
 trusts `12D16069219C90212A974D119AE296FD02E9F65B`, the retired release manager's key behind
-commons-math3 3.2, for the whole module): taken for such a key they hand it the module
-(json-iterator, restoring JMH 1.36's chain, 2026-11-04). Gradle keeps the parent POMs and imported BOMs
+commons-math3 3.2, for the whole module): the guard refuses every rule for such a key. Gradle keeps the parent POMs and imported BOMs
 of every POM it parses among that module's metadata and checks them on every run; a POM that
 defers to Gradle Module Metadata (`do_not_remove: published-with-gradle-metadata`) it parses,
 parent and imports included, only while it has nothing cached for that module, and then uses
@@ -748,11 +785,70 @@ policy and for every change to one:
      check that the refused version is the one the reviewed dependency change brings in and
      that the project announces it in its own repository or on its own site, as a tag or in
      release notes, and look once more for a publisher source. Finding one widens the rule to
-     the group or module the key signs and takes the key off the list, in one edit, unless
-     the key is also one that must not vouch.
-   - **A new release signed by a key that must not vouch**: stop; do not extend its
-     version. An existing old release that a dependency change brings into the graph under
-     one of these keys can be added as another exact version once checked.
+     the group or module the key signs and takes the key off the list, in one edit.
+   - **A key that must not vouch, to convert**, when the guard names its rule or
+     `verificationKeyStatus` its revocation. For a release Gradle checks the jar, the
+     `.module` file or else the pom, each parent pom and BOM, and a sources jar when the IDE
+     asks for one. The pom beside a `.module` file it fetches and does not check while it
+     reads the module file; served without its marker, or without the module file, that pom
+     is checked and, having no entry, refused.
+     1. Take the checksums while the rule still stands, and before the sava-build pin moves
+        when it is the new guard that asks: run every build strictly from an empty
+        `GRADLE_USER_HOME` (step 4), so that each file is one Gradle accepted under the key's
+        own rule. In that home the files Gradle checked are the ones with an `.asc` beside
+        them; take `shasum -a 256` of each one the key signed. A sources jar comes from the
+        Gradle home the IDE syncs into, where the same rule admitted it, or from resolving
+        it by its classifier in a scratch build that reads this policy and keyring.
+     2. Compare each checksum with a copy that predates the conversion where one exists,
+        such as the same file in a Gradle home that has held it for months. The checksum
+        fixes the bytes the policy already trusted and proves nothing more about them.
+     3. Enter the files, then delete the rule and the key's list line; a key that
+        sava-build's list does not name keeps its line, marked `must-not-vouch`. Entries
+        first: where the file is on the settings class path, as foojay-resolver's is in
+        every consumer, a policy with neither rule nor entry refuses the build before the
+        guard can say anything.
+     4. Run step 1's check and step 4's cold run again. The IDE's next sync checks the
+        sources entries, and fails on a sources jar that has none.
+
+     What decides is whether the key's rule still stands: while it does, every file it
+     admits is entered this way, one this repository has never fetched among them, and once
+     it is deleted a file with no entry is one this policy has never trusted (next case). A
+     key revoked as compromised, or with no reason given, is not converted this way: its
+     checksums cannot come from a fresh download ([Key status](#key-status)).
+   - **A new release signed by a key that must not vouch**: stop, and find out why an old
+     key signed it. An existing old release that a dependency change brings into the graph
+     under one of these keys is one this policy has never trusted, and so is a file of a
+     converted release that has no entry yet, such as a sources jar the IDE asks for later
+     or a parent pom only a cold cache meets. The key's signature over a fresh download
+     does not admit such a file: that would be the key vouching once more, and a substitute
+     signed with a stolen key would become the policy's baseline. Its checksum has to rest
+     on something other than that key, and the commit says which of these it is, with the
+     evidence:
+     - the publisher's own checksum, taken from the project's site, its release
+       announcement or its source distribution, not from the repository that serves the
+       file;
+     - a copy known to predate any possible compromise of the key, such as the same file in
+       a Gradle home or a Maven local repository. The day the key was retired or expired
+       does not give that cutoff by itself, since a key can be taken while it is still in
+       use, so the commit says what is known of the key and since when the copy was held,
+       and a copy that this does not show to be early enough is not such a copy.
+
+     A pin already reviewed for the same file, in another policy of the fleet or in
+     sava-build's own, shows that both hold the same bytes and counts only as far as the
+     commit that entered it traces it to one of the two. A pin made by converting a rule
+     (the case above) rests on the key's signature over a fresh download, which is enough
+     for the repository that already trusted the release and for no other; sava-build's
+     own entries, and those of the policy its tests use, are such pins.
+
+     A file with neither stays out, and the dependency change waits or takes another
+     release ([Key status](#key-status) holds every file of a key revoked as compromised,
+     or with no reason given, to the same). The refusal's report names each file and the
+     key that signed it, by the last sixteen digits of its fingerprint where the keyring
+     does not hold the key; a parent pom or a BOM the release brings is a file of its own
+     and goes by the case of the key that signed it. The entry needs the key's block in the
+     keyring ([The guard](#the-guard)), taken from another policy's keyring or from the
+     publisher's own key file: the block grants nothing, the checksum decides. Then step
+     1's check and step 4's cold run.
    - **A new signing key**: confirm the fingerprint from the publisher, then add a
      `trusted-key` scoped to the publisher's group or module, and its public key to the
      keyring. With no publisher source, a key that gradle/gradle's own policy trusts is
@@ -763,8 +859,9 @@ policy and for every change to one:
      longer carries the key or names only other groups. A key with neither source gets a rule
      at the exact version and a line in the list. A revoked or superseded key
      (gradle.org/keys lists Gradle Inc.'s) is a key that must not vouch, whatever its rule said
-     before: exact versions and a list line. Gradle sees no revocation; `verificationKeyStatus`
-     (Key status, below) is how one is learned.
+     before: the rule goes, the files it signed are admitted by SHA-256 (above), and its
+     line in the list says `must-not-vouch`, under the fingerprint the rule carried. Gradle
+     sees no revocation; `verificationKeyStatus` (Key status, below) is how one is learned.
    - **An unsigned artifact**: review it, then pin its SHA-256 in a `component` entry.
 
 3. Gradle can draft these entries. Run it online, on a clean tree, from the checkout root
@@ -785,19 +882,27 @@ policy and for every change to one:
    version-scoped key to every version, and it can narrow a publisher key to the one version
    it saw, as a rule with a version or as a per-artifact `<pgp>` entry; it writes an
    `<ignored-keys>` fallback, with checksums, for a key it cannot find, after which that
-   signature is never checked; it never removes a stale entry; and it consults key servers
+   signature is never checked; for every key that must not vouch whose signature it can
+   check it drafts a rule again, some wider than any the policy held (a module without its
+   version, a whole group), and `<pgp>` entries beside them, all of which the guard refuses
+   and none of which is kept, so every write over such a policy has those lines to discard,
+   while the key's reviewed entries come through it as they were;
+   it never removes a stale entry; and it consults key servers
    while writing, whatever `<key-servers enabled="false"/>` says, unless the run is
    `--offline`, so authenticate any key it adds. `--export-keys` writes every key
    Gradle met during the run together with every key already in the keyring file, so an
    export never drops a key: after a prune, delete by hand only the blocks that no remaining
-   rule or `<pgp>` entry names (a key that keeps any scope keeps its block; a rule's id may
+   rule, `<pgp>` entry or ignored key names (a key that keeps any scope or any entry that
+   ignores it keeps its block; a rule's id may
    be a subkey's fingerprint, so match a block by its primary or subkey fingerprint, whose
    last sixteen hex digits are the `pub` and `sub` labels in the file; cut each block with
    one adjacent blank line, the one before it for the file's last block), then write once
    more and commit what it leaves, since that write drops a blank line a cut left at the end
    of the file; the proof is the write after it, which changes nothing. The
    committed files should be Gradle's own output for the graph, so that a regeneration with
-   no dependency change is a no-op and any diff is a change to review.
+   no dependency change is a no-op and any diff is a change to review. A policy with a key
+   that must not vouch is never quite that: each write drafts that key's rule again, so
+   "changes nothing" there means nothing but those drafts.
 
    A write can also draft lines that are not the graph's. Two kinds are known, and both are
    discarded:
@@ -866,13 +971,21 @@ with every project's `check`, `qualityGate` and jlink `image` task depending on 
 so that a Dockerfile's image-only run checks the policy too, since a build context that lost
 the policy files would otherwise build an unverified image with no word while CI stays
 green), fails when the policy breaks the rules above. Each of the four settings must be one
-active `<configuration>` element written exactly; there are no ignored keys,
+active `<configuration>` element written exactly; there are no other ignored keys,
 `trusted-artifacts` exemptions, per-artifact `<pgp>` entries, `md5` or `sha1` pins, or
 `component` pins of `0.0.0-test`, which a regeneration run with `-PsavaBuildLocalRepo`
-writes; every `trusted-key` rule names a group, trusts no file, and uses no regex but the
+writes; no rule trusts a key that must not vouch, one sava-build's own list names or a
+`must-not-vouch` line does, and such a key is ignored only by its fingerprint, in the entry
+of a file that has one entry, holding the ignored keys, one `<sha256>` under the reason
+above and nothing else, with the key among those Gradle itself reads from the keyring file,
+which the guard asks Gradle's own reader for, since Gradle matches the fingerprint through
+nothing else (on a Gradle that does not let it ask, the task warns that the keyring was not
+checked and reads the file through nothing of its own); a checksum
+under that reason sits in such an entry; every `trusted-key` rule names a group, trusts no file, and uses no regex but the
 one Gradle writes for a group of at least two segments and its subgroups; a key listed in
 `version-scoped-keys.txt` is trusted only at exact versions and an unlisted key never at a
-version; a listed key no rule uses is a stale line; the root `gradle.properties` carries the
+version; a listed key no rule uses is a stale line unless the line says `must-not-vouch`,
+and a key is listed once, by its 40-digit fingerprint; the root `gradle.properties` carries the
 declaration, which a standalone build's own line never stands in for, and no committed
 `gradle.properties`, in the root or in a standalone build, relaxes the mode, with or without
 a policy; a keyring, a version-scoped list, a standalone
@@ -905,22 +1018,25 @@ and the keyring Gradle's export writes cannot even hold a revocation certificate
 because it asks the network, fetches every key the policy trusts (each `trusted-key` id and
 each per-artifact `pgp` value) from keys.openpgp.org and keyserver.ubuntu.com, reads the
 revocation and the expiry from the copies they hold, and writes
-`build/reports/verification/key-status.tsv`, one dated line per key. A revoked key still
-trusted without a version fails the task, and so does a key whose status a server left
-undecided, by a timeout, a refusal or an answer that is not a key: a question not answered is
-not a pass, and the run is repeated when the servers answer. An expired key, a revoked key already at exact
-versions, a key no server holds, an expired or revoked signing subkey of a current key, and a
+`build/reports/verification/key-status.tsv`, one dated line per key. A revoked key that any
+rule still trusts fails the task, at exact versions too, and so does a key whose status a
+server left undecided, by a timeout, a refusal or an answer that is not a key: a question not
+answered is not a pass, and the run is repeated when the servers answer. An expired key, a
+key no server holds, an expired or revoked signing subkey of a current key, and a
 key whose expiry no server copy tells warn: publishers do sign with expired keys and Gradle
-accepts those signatures, a revoked key at exact versions is step 2's answer already given, a
+accepts those signatures, a
 key no server holds was authenticated from the publisher's own file, and keys.openpgp.org
 serves a key without its user ids, and so without the self-signature that carries its expiry,
 until the holder verifies an address (the other server's copy then speaks). Run it on the
 release checklist beside `hardeningCertify` (HARDENING.md), and after a policy edit beside
-step 1's check; a revocation with a soft reason (superseded, retired) is answered by step 2,
-the releases signed before the date at exact versions, the key among the list's keys that must
-not vouch, and a rule for the publisher's new key once confirmed, while a hard one (key
-compromised, or no reason given) means its signatures prove nothing: the key leaves the policy
-and what it signed is pinned by checksum after review. The task also reads the keys the
+step 1's check; a revocation is answered by step 2, the key trusted for nothing, the files
+it signed admitted by SHA-256, and a rule for the publisher's new key once confirmed. After a
+hard one (key compromised, or no reason given) a signature proves nothing, not even when it
+was made, so every file the key signed is held to what step 2 asks of a release the policy
+never trusted: its checksum rests on the publisher's own checksum or on a copy known to
+predate any possible misuse of the key, and never on a fresh download alone or on a pin that
+traces to one; a release with neither is not admitted until a release under the new key
+replaces it. The task also reads the keys the
 list's header names as trusted on gradle/gradle's corroboration alone, fetches gradle/gradle's
 policy as it is today, and warns when a key is no longer there or is vouched for in other
 groups only, since that trust rests on their continued judgement.
@@ -947,8 +1063,9 @@ outside the fixture policy ([The fixtures' verification policy](#the-fixtures-ve
 
 `tools/VerificationControls.java` exercises Gradle's verification engine itself, with
 disposable keys, artifacts and a loopback repository: checksum and signature refusals,
-untrusted and missing keys, key scoping, artifact-level pins, policy ownership in composite
-builds, and refusal before settings code runs. Re-run it after a Gradle wrapper bump, from
+untrusted and missing keys, key scoping, artifact-level pins, a key ignored on one file so
+that its checksum alone admits it, a keyring with a block that does not parse, policy
+ownership in composite builds, and refusal before settings code runs. Re-run it after a Gradle wrapper bump, from
 any checkout, with a JDK 25 or newer, GnuPG and that checkout's wrapper distribution
 installed:
 
@@ -1145,17 +1262,18 @@ resolves nothing, and so verifies nothing. What a regeneration cannot know about
 which it strips of comments on every write:
 
 - The committed files are byte-identical to Gradle's output for the current graph, so a
-  regeneration with no dependency change is a no-op; a diff is a change to review. Run it
+  regeneration with no dependency change is a no-op but for the rules it drafts again for
+  the two keys that must not vouch (below); any other diff is a change to review. Run it
   online: with `--offline`, Gradle 9.8.2 wrote SHA-256 pins for POMs whose cached signatures
   it did not consult. Regeneration never prunes a stale entry, and `--export-keys` writes
   every key Gradle met while verifying, referenced by a rule or not, together with every key
   already in the keyring (a key in the keyring grants nothing; the trust is the metadata's),
   so an export after a prune keeps the pruned entries' keys; prune by hand against a
-  from-scratch regeneration, delete the blocks no remaining rule names by its primary or
-  subkey fingerprint (the file labels blocks with the last sixteen hex digits), and confirm
-  the keyring's key set afterwards: in this repository `KeyStatusTest` fails when a block is
-  named by no rule, a rule's key is in no block, or a block is not read as one key under its
-  label.
+  from-scratch regeneration, delete the blocks no remaining rule or ignored key names by
+  its primary or subkey fingerprint (the file labels blocks with the last sixteen hex
+  digits), and confirm the keyring's key set afterwards: in this repository `KeyStatusTest`
+  fails when a block is named by no rule and no ignored key, a rule's or an ignored key's
+  key is in no block, or a block is not read as one key under its label.
 - The unsigned `org.gradle.kotlin.kotlin-dsl` plugin marker is pinned by SHA-256 at the
   version the wrapper embeds (9.7.1 took 6.7.3, 9.8.x took 6.7.6, 9.9.0 takes 6.7.13): a wrapper bump moves it,
   failing with "Dependency verification failed ... kotlin-dsl.gradle.plugin-<v>.pom", so
@@ -1168,12 +1286,14 @@ which it strips of comments on every write:
   new patch releases, and a cold cache fetches BOM and parent POMs that a warm-cache
   regeneration narrows away. Publisher keys are version-free for the same reason, so a
   `java-module-dependencies` bump that moves `asm` or `javaparser-core` needs no edit.
-- The keys in [gradle/verification/version-scoped-keys.txt](gradle/verification/version-scoped-keys.txt)
-  are trusted only at the exact versions in the policy, each for the reason the file gives:
-  a revoked key and an expired key that signed old releases in the graph and must not vouch
-  for new ones (the DSA-1024 key and the retired release manager's key left with the
-  dependency-analysis plugin's chain). A regeneration that widens one of them, or that
-  narrows a publisher key to the one version it saw, is a change to refuse. The file's header
+- [gradle/verification/version-scoped-keys.txt](gradle/verification/version-scoped-keys.txt)
+  lists no key today. Two keys that must not vouch signed old releases in the graph, the
+  revoked Gradle Inc. key (foojay-resolver 1.0.0) and an expired one (org.jetbrains
+  annotations 13.0): the policy admits those files by SHA-256, their sources jars for the
+  IDE's sync included, and a regeneration drafts both keys back as rules, to discard (the
+  DSA-1024 key and the retired release manager's key left with the dependency-analysis
+  plugin's chain). A regeneration that narrows a publisher key to the one version it saw is
+  a change to refuse too. The file's header
   names the keys trusted on gradle/gradle's corroboration alone: gson, javaparser and
   kotlinx, after the fleet's per-key source audit of 2026-10-31 (jmh left the list with
   jmh-core's chain when the JMH Gradle plugin became a non-transitive compile-only dependency).
@@ -1224,9 +1344,9 @@ itself checks the installed policy in every fixture that applies the settings pl
 signs and publishes trusts, and the fixtures resolve PIT, ArcMutate, Jazzer, the Google Cloud
 KMS client, the dependency-analysis plugin and an old JMH, none of which that build has a
 reason to trust. Its rules, keyring blocks and list reasons are those of this repository's
-policy and of sava's and ravina's, carried as reviewed there. The list's last section names
-three keys no current policy of the fleet holds; ravina's held them, at the same versions,
-until a trim.
+policy and of sava's and ravina's, carried as reviewed there. Eleven keys that must not vouch
+signed old releases in the fixtures' graphs, which the policy admits by SHA-256; three of
+those releases are in no current policy of the fleet (ravina's held them until a trim).
 
 What a fixture serves itself is unsigned: the `0.0.0-test` publication, and the stub modules
 some tests write. No policy exempts them, and none could be committed that did: the guard
@@ -1259,7 +1379,7 @@ fixture policy, by the rules of any policy:
 - a new PIT or ArcMutate release, whose signer the list holds as unauthenticated, moves that
   rule's version once the release is checked;
 - a new version signed by an expired, revoked, DSA-1024 or retired release manager's key is a
-  reason to stop: that key's rule is not extended, and why an old key signed a new release is
+  reason to stop: such a key has no rule, and why an old key signed a new release is
   the question to answer first
   ([Adopting and updating](#adopting-and-updating), step 2);
 - a new version signed by another key is a new signer, which takes a rule and a keyring
@@ -1278,16 +1398,17 @@ allow: the draft is a candidate, as it is for this repository's own policy. Keep
 `trusted-key` rules sorted by id and each keyring block under its `pub` label, which
 `FixtureVerificationTest` checks. Remove the rules, blocks and pins a bump left unused:
 nothing fails on a stale rule or pin, and `FixtureVerificationTest` fails only on what a
-partial removal leaves behind: a keyring block no rule names, a rule no block holds, a list
-line whose rule is gone, or a header note naming a key no rule trusts.
+partial removal leaves behind: a keyring block no rule and no ignored key names, a rule or
+an ignored key no block holds, a list line whose rule is gone, or a header note naming a key
+no rule trusts.
 Validate once with the fixtures' caches emptied, since a warm cache hides parent POMs:
 `rm -rf build/tmp/test/work/.gradle-test-kit build/fixture-verification`, then
 `./gradlew test --rerun`; without `--rerun` the test task is up to date and resolves nothing.
 
 `verificationKeyStatus` reads only the settings directory's policy, so it never sees this
 one. Its keys other than the three old Apache keys are in sava's or ravina's policy, so a
-finding of their key-status runs applies here. The three Apache keys, at exact versions, are
-checked by no run; a revocation of one is learned only from Apache's KEYS files.
+finding of their key-status runs applies here. The three Apache keys must not vouch, so
+no rule names them and no run needs to check them.
 
 `./gradlew test --tests 'FixtureVerification*'` checks the files; the fixtures that resolve
 the bumped artifact check the rest.

@@ -14,11 +14,11 @@ import java.time.Instant
 
 /**
  * Asks the key servers what they hold today for every key the dependency verification policy
- * trusts, and fails when a key trusted for every version has been revoked. Gradle checks neither
- * revocation nor expiry, and the committed keyring cannot carry a revocation certificate, so
- * nothing else in a build can notice either; the policy's reviewer learns it here and answers
- * with the README's revocation case: exact versions for the releases signed before the date, a
- * line among the keys that must not vouch, and a rule for the publisher's new key.
+ * trusts, and fails when one of them has been revoked. Gradle checks neither revocation nor
+ * expiry, and the committed keyring cannot carry a revocation certificate, so nothing else in a
+ * build can notice either; the policy's reviewer learns it here and answers with the README's
+ * revocation case: the key trusted for nothing, the files it signed admitted by SHA-256, and a
+ * rule for the publisher's new key.
  *
  * Network-bound, so outside `check`: the release checklist runs it beside `hardeningCertify`,
  * and a policy edit runs it beside `check resolveVerificationTools`. An expired key warns rather
@@ -96,7 +96,7 @@ abstract class VerificationKeyStatusTask : DefaultTask() {
       throw GradleException(
         listOfNotNull(
           revoked.takeIf { it.isNotEmpty() }?.let {
-            "Revoked key(s) trusted for every version (${VerificationPolicyRules.README} Key status, says what to do):\n" + it.joinToString("\n") { f -> "  - ${KeyStatus.describe(f)}" }
+            "Revoked key(s) the policy still trusts (${VerificationPolicyRules.README} Key status, says what to do):\n" + it.joinToString("\n") { f -> "  - ${KeyStatus.describe(f)}" }
           },
           undecided.takeIf { it.isNotEmpty() }?.let {
             "Key(s) whose status a key server left undecided (run again when the servers answer; -PsavaBuildKeyServers names others):\n" + it.joinToString("\n") { f -> "  - ${KeyStatus.describe(f)}" }

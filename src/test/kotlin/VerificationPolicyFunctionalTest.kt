@@ -13,7 +13,9 @@ import java.nio.file.Path
  * The dependency verification policy guard: the settings plugin registers verificationPolicy
  * on the root and makes every check depend on it. This repository's own policy, Gradle's own
  * regeneration output, passes it; every rule has a case that fails it, each written as a
- * regeneration or a hand edit could write it; a repository with no policy and nothing of one is
+ * regeneration or a hand edit could write it (the cases that take apart the entry of a file
+ * whose key must not vouch are VerificationPolicyEntryTest's, on a policy of its own, so that
+ * an upgrade or a trim of this repository's policy does not move them); a repository with no policy and nothing of one is
  * left to the CI notice, and one with a keyring, a list or the declaration but no policy file
  * is a deleted policy. The policy under test is the fixture's own, so every run goes through
  * savaBuildRunnerWithOwnPolicy: lenient, since that policy refuses this plugin's test copy, which
@@ -80,6 +82,14 @@ class VerificationPolicyFunctionalTest {
   private fun run(vararg arguments: String): BuildResult = runner(*arguments).build()
 
   private fun fails(vararg arguments: String): BuildResult = runner(*arguments).buildAndFail()
+
+  private companion object {
+    /** A key no source authenticates, as a repository lists one: any fingerprint, since no rule of the guard reads its block. */
+    const val UNAUTHENTICATED = "ABCDEF0123456789ABCDEF0123456789ABCDEF01"
+    /** Gradle Inc.'s publishing key, revoked 2026-08-08: one of the keys sava-build's own list says must not vouch. */
+    const val GRADLE_REVOKED = "1BD97A6A154E7810EE0BC832E2F38302C8075E3D"
+    const val MUST_NOT_VOUCH = "must-not-vouch"
+  }
 
   private fun assertProblem(result: BuildResult, fragment: String) {
     assertTrue(result.output.contains("Dependency verification policy problems"), result.output)
@@ -303,7 +313,8 @@ class VerificationPolicyFunctionalTest {
   @Test
   fun `a listed key is read whatever whitespace follows it`() {
     writeFixture()
-    versionScopedKeys.writeText(versionScopedKeys.readText().replace(Regex("^([0-9A-F]{40}) ", RegexOption.MULTILINE), "$1\t"))
+    versionScopedKeys.appendText("$UNAUTHENTICATED\tsigner no source authenticates\n")
+    mutate("<trusted-keys>", "<trusted-keys>\n         <trusted-key id=\"$UNAUTHENTICATED\" group=\"org.example\" name=\"thing\" version=\"1\"/>")
     run("verificationPolicy")
   }
 
@@ -332,26 +343,103 @@ class VerificationPolicyFunctionalTest {
   @Test
   fun `listed keys stay at exact versions and the others version-free, whatever the case`() {
     writeFixture()
-    // the expired JetBrains annotations key, listed: widened by dropping its version, under a lower-case id
-    mutate(
-      "<trusted-key id=\"2E3A1AFFE42B5F53AF19F780BCF4173966770193\" group=\"org.jetbrains\" name=\"annotations\" version=\"13.0\"/>",
-      "<trusted-key id=\"2e3a1affe42b5f53af19f780bcf4173966770193\" group=\"org.jetbrains\" name=\"annotations\"/>"
-    )
+    // a listed key, widened by dropping its version, under a lower-case id
+    versionScopedKeys.appendText("$UNAUTHENTICATED signer no source authenticates\n")
+    mutate("<trusted-keys>", "<trusted-keys>\n         <trusted-key id=\"${UNAUTHENTICATED.lowercase()}\" group=\"org.example\" name=\"thing\"/>")
     // a publisher key narrowed to one version, as a regeneration that saw one version writes it
     mutate(
       "<trusted-key id=\"66D7CBFF956830FE9F5A723AFE6C7D77A1CE15A6\" group=\"org.gradlex\"/>",
       "<trusted-key id=\"66D7CBFF956830FE9F5A723AFE6C7D77A1CE15A6\" group=\"org.gradlex\" version=\"1.13.2\"/>"
     )
     val result = fails("verificationPolicy")
-    assertProblem(result, "trusted-key 2E3A1AFFE42B5F53AF19F780BCF4173966770193 trusts group=\"org.jetbrains\" name=\"annotations\" beyond exact versions")
+    assertProblem(result, "trusted-key $UNAUTHENTICATED trusts group=\"org.example\" name=\"thing\" beyond exact versions, but gradle/verification/version-scoped-keys.txt lists it (signer no source authenticates)")
     assertProblem(result, "trusted-key 66D7CBFF956830FE9F5A723AFE6C7D77A1CE15A6 trusts group=\"org.gradlex\" version=\"1.13.2\" only at that version")
     // a listed key under a regex, with the flag as Gradle reads it
     writeFixture()
+    versionScopedKeys.appendText("$UNAUTHENTICATED signer no source authenticates\n")
+    mutate("<trusted-keys>", "<trusted-keys>\n         <trusted-key id=\"$UNAUTHENTICATED\" group=\"^org[.]example($|([.].*))\" regex=\"TRUE\"/>")
+    assertProblem(fails("verificationPolicy"), "trusted-key $UNAUTHENTICATED trusts group=\"^org[.]example($|([.].*))\" regex=\"TRUE\" beyond exact versions")
+  }
+
+  @Test
+  fun `a key that must not vouch is refused by every rule that trusts it, whatever the repository's list says`() {
+    // sava-build's own list names these keys, so no line here is needed and none can waive it: the
+    // rule every policy held for the revoked Gradle Inc. key, with the line that went with it; a
+    // write run's wider draft, under a lower-case id; a trusting child; and a per-artifact key
+    writeFixture()
     mutate(
-      "<trusted-key id=\"2E3A1AFFE42B5F53AF19F780BCF4173966770193\" group=\"org.jetbrains\" name=\"annotations\" version=\"13.0\"/>",
-      "<trusted-key id=\"2E3A1AFFE42B5F53AF19F780BCF4173966770193\" group=\"^org[.]jetbrains($|([.].*))\" regex=\"TRUE\"/>"
+      "<trusted-keys>",
+      "<trusted-keys>" +
+        "\n         <trusted-key id=\"$GRADLE_REVOKED\" group=\"org.gradle.toolchains\" name=\"foojay-resolver\" version=\"1.0.0\"/>" +
+        "\n         <trusted-key id=\"517b94f8d0a46317a28d8ab30da8a5ec02d11ead\" group=\"net.sf.jopt-simple\" name=\"jopt-simple\"/>" +
+        "\n         <trusted-key id=\"694621A7227D8D5289699830ABE9F3126BB741C1\"><trusting group=\"com.google.guava\"/></trusted-key>"
     )
-    assertProblem(fails("verificationPolicy"), "trusted-key 2E3A1AFFE42B5F53AF19F780BCF4173966770193 trusts group=\"^org[.]jetbrains($|([.].*))\" regex=\"TRUE\" beyond exact versions")
+    mutate(
+      "<components>",
+      "<components>\n      <component group=\"org.example\" name=\"parent\" version=\"1\">" +
+        "<artifact name=\"parent-1.pom\"><pgp value=\"0cde80149711eb46dff17ae421a24b3f8b0f594a\"/></artifact></component>"
+    )
+    versionScopedKeys.appendText("$GRADLE_REVOKED Gradle Inc. publishing key, revoked 2026-08-08 as superseded\n")
+    val result = fails("verificationPolicy")
+    assertProblem(
+      result,
+      "trusted-key $GRADLE_REVOKED trusts group=\"org.gradle.toolchains\" name=\"foojay-resolver\" version=\"1.0.0\", but that key must not vouch " +
+        "(Gradle Inc. publishing key, revoked 2026-08-08 as superseded (gradle.org/keys)): delete the rule, a write run's draft of it included, " +
+        "and its line in gradle/verification/version-scoped-keys.txt, since sava-build's own list names the key. A key that must not vouch"
+    )
+    assertProblem(
+      result,
+      "trusted-key 517B94F8D0A46317A28D8AB30DA8A5EC02D11EAD trusts group=\"net.sf.jopt-simple\" name=\"jopt-simple\", but that key must not vouch " +
+        "(DSA-1024 key): delete the rule, a write run's draft of it included. A key that must not vouch"
+    )
+    assertProblem(result, "trusted-key 694621A7227D8D5289699830ABE9F3126BB741C1 trusts group=\"com.google.guava\", but that key must not vouch")
+    assertProblem(result, "<pgp value=\"0cde80149711eb46dff17ae421a24b3f8b0f594a\"> trusts a key for org.example:parent:1 only. That key must not vouch (expired key): delete the entry")
+    // every such message ends with the one form the key's files take
+    assertProblem(result, "each file it signed has an <artifact> entry holding <ignored-keys><ignored-key id=\"the key's 40-digit fingerprint\"/></ignored-keys> and the file's one <sha256>")
+    // a repository's own mark on such a key changes nothing, and sava-build's reason stands
+    writeFixture()
+    mutate("<trusted-keys>", "<trusted-keys>\n         <trusted-key id=\"$GRADLE_REVOKED\" group=\"org.gradle.toolchains\" name=\"foojay-resolver\" version=\"1.0.0\"/>")
+    versionScopedKeys.appendText("$GRADLE_REVOKED $MUST_NOT_VOUCH words of this repository\n")
+    assertProblem(
+      fails("verificationPolicy"),
+      "version=\"1.0.0\", but that key must not vouch (Gradle Inc. publishing key, revoked 2026-08-08 as superseded (gradle.org/keys)): " +
+        "delete the rule, a write run's draft of it included. A key that must not vouch"
+    )
+    // with the rule gone the line alone is left over
+    writeFixture()
+    versionScopedKeys.appendText("$GRADLE_REVOKED Gradle Inc. publishing key, revoked 2026-08-08 as superseded\n")
+    assertProblem(
+      fails("verificationPolicy"),
+      "lists $GRADLE_REVOKED, which no trusted-key uses any more: remove the line, since sava-build's own list names it as a key that must not vouch."
+    )
+  }
+
+  @Test
+  fun `the keyring is taken as the running Gradle reads it`() {
+    // A key this repository marks, ignored on one file, its block in the keyring beside this repository's own keys.
+    val key = "BAC3875ACB834F9A779A52B2FC3980D3CB8388A0"
+    val block = javaClass.getResource("/verification/keys/revoked.asc")!!.readText()
+    val own = savaBuildRootFile("gradle/verification-keyring.keys").readText()
+    fun fixture(keys: String) {
+      writeFixture()
+      versionScopedKeys.appendText("$key $MUST_NOT_VOUCH revoked fixture key\n")
+      mutate(
+        "<components>",
+        "<components>\n      <component group=\"org.example\" name=\"old\" version=\"1\"><artifact name=\"old-1.jar\">" +
+          "<ignored-keys><ignored-key id=\"$key\"/></ignored-keys>" +
+          "<sha256 value=\"${"ab".repeat(32)}\" origin=\"test\" reason=\"Signed by a key that must not vouch\"/></artifact></component>"
+      )
+      keyring.writeText(keys)
+    }
+    // Lines above the blocks that begin with spaces, dashes after them included, Gradle reads past.
+    fixture("  - this repository's keys\n  - and one of the fixtures',\n    not for release\n\n$own\n$block")
+    val read = run("verificationPolicy")
+    assertEquals(TaskOutcome.SUCCESS, read.task(":verificationPolicy")?.outcome)
+    // Were Gradle's reader out of reach in a build, the guard would say that it could not look, and report nothing below.
+    assertFalse(read.output.contains("was not checked"), read.output)
+    // A block whose first line is indented is none to Gradle.
+    fixture("$own\n" + block.replaceFirst("-----BEGIN", "  -----BEGIN"))
+    assertProblem(fails("verificationPolicy"), "gradle/verification-keyring.keys gives a build no key $key, which <ignored-key> entries name")
   }
 
   @Test
