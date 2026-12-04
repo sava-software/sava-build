@@ -283,6 +283,36 @@ class VerificationPolicyFunctionalTest {
     writeFixture()
     mutate("<key-servers enabled=\"false\"/>", "<!-- <key-servers enabled=\"false\"/> stays off: keys come from the keyring -->\n      <key-servers enabled=\"false\"/>")
     assertEquals(TaskOutcome.SUCCESS, run("verificationPolicy").task(":verificationPolicy")?.outcome)
+    // an element under a prefix is nothing to Gradle, which then keeps its default, and the same words in a CDATA section are not the setting
+    writeFixture()
+    mutate(
+      "<verify-signatures>true</verify-signatures>",
+      "<x:verify-signatures xmlns:x=\"urn:x\">true</x:verify-signatures><![CDATA[<verify-signatures>true</verify-signatures>]]>"
+    )
+    assertProblem(fails("verificationPolicy"), "<verify-signatures>true</verify-signatures> must appear once")
+    // the setting off, hidden from a reading of the text by comment marks inside two processing instructions,
+    // with the expected words in a CDATA section; and the setting split by a character reference
+    for (hidden in listOf(
+      "<?note <!-- ?><verify-signatures>false</verify-signatures><?note --> ?><![CDATA[<verify-signatures>true</verify-signatures>]]>",
+      "<verify-signatures>t&#114;ue</verify-signatures>",
+    )) {
+      writeFixture()
+      mutate("<verify-signatures>true</verify-signatures>", hidden)
+      assertProblem(fails("verificationPolicy"), "<verify-signatures>true</verify-signatures> must appear once")
+    }
+    // key servers on, hidden the same way
+    writeFixture()
+    mutate(
+      "<key-servers enabled=\"false\"/>",
+      "<?note <!-- ?><key-servers enabled=\"true\"/><?note --> ?><![CDATA[<key-servers enabled=\"false\"/>]]>"
+    )
+    assertProblem(fails("verificationPolicy"), "<key-servers enabled=\"false\"/> must appear once")
+    // a comment inside a setting's text splits it for Gradle, which keeps the last piece and so reads false
+    for (setting in listOf("verify-metadata", "verify-signatures")) {
+      writeFixture()
+      mutate("<$setting>true</$setting>", "<$setting>tr<!-- -->ue</$setting>")
+      assertProblem(fails("verificationPolicy"), "<$setting>true</$setting> must appear once")
+    }
   }
 
   @Test

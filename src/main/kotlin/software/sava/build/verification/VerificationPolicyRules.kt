@@ -1,11 +1,15 @@
 package software.sava.build.verification
 
 import org.w3c.dom.Element
+import org.w3c.dom.Node
+import org.xml.sax.Attributes
+import org.xml.sax.helpers.DefaultHandler
 import java.io.File
 import java.nio.file.Files
 import java.util.Properties
 import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.parsers.SAXParserFactory
 
 /**
  * The rules a repository's dependency verification policy keeps, as [VerificationPolicyTask]
@@ -39,6 +43,8 @@ object VerificationPolicyRules {
     "repository names one more by writing $MUST_NOT_VOUCH after its fingerprint in $VERSION_SCOPED_KEYS."
   /** Gradle refuses any other value when the build starts, before this guard runs. */
   private val MODES = setOf("strict", "lenient", "off")
+  /** The settings Gradle reads from an element's text, in the order its reader asks which one is open. */
+  private val TEXT_SETTINGS = listOf("verify-metadata", "verify-signatures", "keyring-format")
 
   /** A verification mode a committed gradle.properties sets: [file] in [build], "." for the root. */
   private data class ModeSetting(val build: String, val file: File, val key: String, val value: String) {
@@ -178,11 +184,52 @@ object VerificationPolicyRules {
     // appear in the file only as the exact expected text, checked on the raw text with its
     // comments removed, where neither padding nor an entity can hide a value Gradle would read
     // differently, and a comment naming an element counts for nothing, as it does for Gradle.
-    val raw = metadata.readText().replace(Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL), "")
+    // A comment inside the text is another matter: Gradle takes a setting's text in the pieces
+    // its parser hands over and keeps the last, so "tr<!-- -->ue" reads as false while the text
+    // with its comments removed reads true. The element therefore holds text and nothing else.
+    val raw = runCatching { metadata.readText() }
+      .getOrElse { return listOf("$METADATA cannot be read, so nothing in it can be checked: ${it.message}") }
+      .replace(Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL), "")
+    // What Gradle ends up with for the four settings. Its reader is a
+    // SAX handler with namespaces off that takes the text in the pieces the parser hands over
+    // and keeps the last, so the same is done here with the same parser: no reading of the
+    // file's text or of its tree can stand in for that where a comment, a character reference
+    // or a CDATA section splits the text, or where another part of the file holds the words.
+    val read = mutableMapOf<String, String>()
+    val reading = runCatching {
+      SAXParserFactory.newDefaultInstance().apply {
+        setFeature("http://xml.org/sax/features/namespaces", false)
+        setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+      }.newSAXParser().parse(metadata, object : DefaultHandler() {
+        private val open = mutableSetOf<String>()
+        override fun startElement(uri: String?, localName: String?, qName: String, attributes: Attributes?) {
+          if (qName in TEXT_SETTINGS) open += qName
+          // the one setting Gradle reads from an attribute, when the element carries it
+          if (qName == "key-servers") attributes?.getValue("enabled")?.let { read[qName] = it.toBoolean().toString() }
+        }
+        override fun endElement(uri: String?, localName: String?, qName: String) {
+          open -= qName
+        }
+        override fun characters(ch: CharArray, start: Int, length: Int) {
+          // in the order Gradle's reader asks: one setting's text is never taken for another's
+          val setting = TEXT_SETTINGS.firstOrNull { it in open } ?: return
+          val text = String(ch, start, length)
+          read[setting] = if (setting == "keyring-format") text else text.toBoolean().toString()
+        }
+      })
+    }
+    if (reading.isFailure) {
+      return listOf("$METADATA cannot be read as Gradle reads it, so nothing in it can be checked: ${reading.exceptionOrNull()?.message}")
+    }
     fun requireExactly(element: String, exact: String, why: String) {
-      val active = elements(element)
-      val single = active.size == 1 && (active[0].parentNode as? Element)?.localName == "configuration"
-      if (!single || Regex("<$element[\\s/>]").findAll(raw).count() != 1 || !raw.contains(exact)) {
+      // Gradle matches an element by its name as written, so one under a prefix is nothing to it.
+      val named = elements(element)
+      val active = named.singleOrNull()?.takeIf { it.nodeName == element && (it.parentNode as? Element)?.nodeName == "configuration" }
+      val whole = active != null && (0 until active.childNodes.length).all { active.childNodes.item(it).nodeType == Node.TEXT_NODE }
+      val tags = Regex("<$element[\\s/>]").findAll(raw).toList()
+      val expected = if (element == "key-servers") "false" else exact.substringAfter('>').substringBefore('<')
+      val asGradleReadsIt = read[element] == expected
+      if (!whole || !asGradleReadsIt || tags.size != 1 || !raw.startsWith(exact, tags[0].range.first)) {
         problems += "$exact must appear once, as an active <configuration> setting written exactly so: $why"
       }
     }
