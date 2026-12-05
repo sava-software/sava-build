@@ -38,7 +38,7 @@ object VerificationPolicyRules {
   private const val MUST_NOT_VOUCH_FORM = "A key that must not vouch (expired, revoked or superseded, DSA-1024, or a retired " +
     "release manager's) is trusted for nothing: it has no trusted-key rule, its block stays in $KEYRING, and each file it signed " +
     "has an <artifact> entry holding <ignored-keys><ignored-key id=\"the key's 40-digit fingerprint\"/></ignored-keys> and the " +
-    "file's one <sha256>, whose reason begins \"$REVIEWED_REASON\" ($README The policy and what it trusts, says which files, " +
+    "file's one <sha256>, whose reason begins \"$REVIEWED_REASON\" ($README Adopting and updating, step 2, says which files, " +
     "where each checksum comes from, and to enter them before the rule goes). sava-build carries the list of these keys, and a " +
     "repository names one more by writing $MUST_NOT_VOUCH after its fingerprint in $VERSION_SCOPED_KEYS."
   /** Gradle refuses any other value when the build starts, before this guard runs. */

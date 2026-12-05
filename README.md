@@ -796,9 +796,68 @@ policy and for every change to one:
         when it is the new guard that asks: run every build strictly from an empty
         `GRADLE_USER_HOME` (step 4), so that each file is one Gradle accepted under the key's
         own rule. In that home the files Gradle checked are the ones with an `.asc` beside
-        them; take `shasum -a 256` of each one the key signed. A sources jar comes from the
-        Gradle home the IDE syncs into, where the same rule admitted it, or from resolving
-        it by its classifier in a scratch build that reads this policy and keyring.
+        them; take `shasum -a 256` of each one the key signed (`gpg --list-packets` on the
+        `.asc` prints the signature's key id, the last sixteen digits of the fingerprint the
+        rule carries). Take the sources jar of each converted module as well, where it
+        publishes one, whether or not the IDE has asked for it yet. No build of the
+        repository asks for a sources jar, so a scratch build does, in the same home. It
+        sits outside the checkout, where the guard does not take it for a standalone build
+        of the repository, and holds an empty `settings.gradle.kts`, a `gradle/` directory
+        with links to this checkout's policy and keyring (links, not copies, so that
+        sub-step 4's run reads the policy as it then stands), and a `build.gradle.kts` that
+        lists each converted module at each of its versions:
+
+        ```kotlin
+        // The repositories of the build that resolves the modules listed below, in that build's
+        // order and with its content filters. Maven Central alone is an example.
+        repositories {
+          mavenCentral()
+        }
+
+        val sources = listOf(
+          "net.sf.jopt-simple:jopt-simple:4.9",
+          "net.sf.jopt-simple:jopt-simple:5.0.4",
+        ).map {
+          configurations.detachedConfiguration(dependencies.create("$it:sources")).apply { isTransitive = false }
+        }
+
+        tasks.register("sources") {
+          doLast { sources.forEach { println(it.singleFile) } }
+        }
+        ```
+
+        ```bash
+        ./gradlew -p <that directory> --no-configuration-cache --dependency-verification strict sources
+        ```
+
+        Each version has a configuration of its own: asked for together, two versions of a
+        module resolve to the higher one alone, and the lower one's sources jar is never
+        requested. The `repositories` block is the one of the build that resolves the listed
+        modules: the settings script's `pluginManagement` block for a module on the settings
+        or a build script's class path, and for one on a project's class path the block
+        sava-build declares for projects
+        ([base.repositories](src/main/kotlin/software.sava.build.base.repositories.settings.gradle.kts))
+        or a standalone build's own. Each block has a scratch build of its own, listing the
+        modules that block resolves, so a module on a plugin's class path and on a project's
+        is listed in two: the real build's cold run prints the URL of each file it fetches
+        when `--info` is added, and a module it fetched from more than one repository goes
+        on the list of each block that fetched it. Order and filters decide which repository
+        serves a module's metadata, and Gradle asks that repository alone for the module's
+        files: under another order this build can ask one that holds the pom and no sources
+        jar, and find none where the real build's repository holds one.
+
+        The run prints each sources jar Gradle accepted under the key's rule, the file to
+        take the checksum of. A module comes off a list only when the repository that
+        supplies it to the real build under that block has no sources jar for that version,
+        as none has for a parent pom or a BOM. The run then fails with
+        `Could not find <name>-<version>-sources.jar` and names the location it searched, and
+        that location is in the repository the `--info` run shows the module's own files
+        fetched from under that block. The same message with a location anywhere else shows
+        only that the block differs from the build's.
+        `Could not find <group>:<name>:<version>` means that no repository of the block
+        serves the module: it belongs on another block's list, or the transcription dropped
+        a repository the build's block declares. The remedy is never a repository that block
+        does not declare.
      2. Compare each checksum with a copy that predates the conversion where one exists,
         such as the same file in a Gradle home that has held it for months. The checksum
         fixes the bytes the policy already trusted and proves nothing more about them.
@@ -807,12 +866,15 @@ policy and for every change to one:
         first: where the file is on the settings class path, as foojay-resolver's is in
         every consumer, a policy with neither rule nor entry refuses the build before the
         guard can say anything.
-     4. Run step 1's check and step 4's cold run again. The IDE's next sync checks the
-        sources entries, and fails on a sources jar that has none.
+     4. Run step 1's check and step 4's cold run again, and in that run's empty home each
+        scratch build's `sources` again. With the rule gone, that run refuses a sources jar
+        that has no entry; no build of the repository does, and the IDE's next sync would be
+        the first to.
 
-     What decides is whether the key's rule still stands: while it does, every file it
-     admits is entered this way, one this repository has never fetched among them, and once
-     it is deleted a file with no entry is one this policy has never trusted (next case). A
+     What decides is whether the key's rule still stands: while it does, every file of the
+     release that Gradle checks is entered this way, the sources jar and any other this
+     repository has never fetched among them, and once it is deleted a file with no entry is
+     one this policy has never trusted (next case). A
      key revoked as compromised, or with no reason given, is not converted this way: its
      checksums cannot come from a fresh download ([Key status](#key-status)).
    - **A new release signed by a key that must not vouch**: stop, and find out why an old
