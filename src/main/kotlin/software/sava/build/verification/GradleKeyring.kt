@@ -3,6 +3,7 @@ package software.sava.build.verification
 import java.io.File
 import java.io.IOException
 import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Method
 
 /**
  * What a keyring file gives a build: the [fingerprints] of the keys read from it, primary and
@@ -34,7 +35,7 @@ internal object GradleKeyring {
   /** Null when [reader] cannot be asked; a [KeyringKeys.failure] only for what the file itself causes, on which a build stops too. */
   fun read(keyring: File, reader: String = READER): KeyringKeys? {
     val rings = try {
-      Class.forName(reader).getMethod("loadKeyRingFile", File::class.java).invoke(null, keyring)
+      Class.forName(reader).getMethod("loadKeyRingFile", File::class.java).call(null, keyring)
     } catch (e: InvocationTargetException) {
       return (e.cause as? IOException)?.let { KeyringKeys(0, emptySet(), "${it.javaClass.simpleName}: ${it.message}") }
     } catch (e: ReflectiveOperationException) {
@@ -46,9 +47,9 @@ internal object GradleKeyring {
     }
     return try {
       val fingerprints = (rings as Iterable<*>).map { ring ->
-        val keys = ring!!.javaClass.getMethod("getPublicKeys").invoke(ring) as Iterator<*>
+        val keys = ring!!.javaClass.getMethod("getPublicKeys").call(ring) as Iterator<*>
         keys.asSequence().map { key ->
-          (key!!.javaClass.getMethod("getFingerprint").invoke(key) as ByteArray).joinToString("") { "%02X".format(it) }
+          (key!!.javaClass.getMethod("getFingerprint").call(key) as ByteArray).joinToString("") { "%02X".format(it) }
         }.toList()
       }
       KeyringKeys(fingerprints.size, fingerprints.flatten().toSet(), null)
@@ -59,5 +60,16 @@ internal object GradleKeyring {
     } catch (e: LinkageError) {
       null
     }
+  }
+
+  /**
+   * [Method.invoke], except that the JVM's own failure inside the method is thrown as it is. Wrapped
+   * as the reflection hands it over, it would pass for a Gradle that cannot be asked, and a check
+   * that ran out of memory would end in a warning.
+   */
+  private fun Method.call(target: Any?, vararg arguments: Any?): Any? = try {
+    invoke(target, *arguments)
+  } catch (e: InvocationTargetException) {
+    throw e.cause as? VirtualMachineError ?: e
   }
 }

@@ -4,6 +4,7 @@ import org.gradle.api.internal.artifacts.verification.serializer.DependencyVerif
 import org.gradle.api.internal.artifacts.verification.verifier.DependencyVerifier
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -280,6 +281,13 @@ class VerificationPolicyEntryTest {
     // the file's own failure is the one thing reported
     assertEquals("IOException: no such armor", GradleKeyring.read(file, UnreadableKeyringReader::class.java.name)!!.failure)
     assertTrue(GradleKeyring.read(File(dir, "none.keys"))!!.failure!!.startsWith("FileNotFoundException: "))
+    // The JVM's own failure says nothing of Gradle or of the file, so it is thrown as it is from each call that is
+    // made by name, where the reflection wraps it; a method the reader no longer finds is a Gradle that cannot be asked.
+    listOf("reader", "ring", "key").forEach { at ->
+      val failing = File(dir, "$at.keys").apply { writeText(at) }
+      assertEquals(at, assertThrows(InternalError::class.java, { GradleKeyring.read(failing, ErringKeyringReader::class.java.name) }, at).message)
+    }
+    assertNull(GradleKeyring.read(File(dir, "moved.keys").apply { writeText("moved") }, ErringKeyringReader::class.java.name))
 
     // No reader of this plugin's own stands in: the one it has misses keys Gradle reads. So the key's block may be
     // gone and the guard has no problem to report, only that it could not look.
@@ -287,9 +295,11 @@ class VerificationPolicyEntryTest {
     assertNone(problems(keyring = block("current"), gradleKeyring = { null }, unchecked = unchecked))
     assertEquals(1, unchecked.size, unchecked.toString())
     assertTrue(unchecked.single().startsWith("gradle/verification-keyring.keys was not checked for the keys that <ignored-key> entries name"), unchecked.single())
-    // and nothing is said where the policy ignores no key, or where Gradle answers
+    // and nothing is said where the policy ignores no key, where Gradle answers, or where the JVM fails: that
+    // failure leaves the rules as it is
     assertNone(problems(components = "", list = "", gradleKeyring = { null }, unchecked = unchecked))
     assertNone(problems(gradleKeyring = { GradleKeyring.read(it) }, unchecked = unchecked))
+    assertThrows(InternalError::class.java) { problems(gradleKeyring = { GradleKeyring.read(it, ErringKeyringReader::class.java.name) }, unchecked = unchecked) }
     assertEquals(1, unchecked.size, unchecked.toString())
   }
 
@@ -369,4 +379,24 @@ class UnreadableKeyringReader {
     @JvmStatic
     fun loadKeyRingFile(@Suppress("UNUSED_PARAMETER") file: File): List<Any> = throw IOException("no such armor")
   }
+}
+
+/** Ends in an [Error] where the file's text says: in the reader, in a key ring it gave, or in a key of that ring. */
+class ErringKeyringReader {
+  companion object {
+    @JvmStatic
+    fun loadKeyRingFile(file: File): List<Any> = when (val at = file.readText()) {
+      "reader" -> throw InternalError(at)
+      "moved" -> throw NoSuchMethodError(at)
+      else -> listOf(ErringKeyRing(at))
+    }
+  }
+}
+
+class ErringKeyRing(private val at: String) {
+  fun getPublicKeys(): Iterator<Any> = if (at == "ring") throw InternalError(at) else listOf(ErringKey()).iterator()
+}
+
+class ErringKey {
+  fun getFingerprint(): ByteArray = throw InternalError("key")
 }
