@@ -1,5 +1,22 @@
 # Changelog
 
+## [21.8.12](https://github.com/sava-software/sava-build/compare/21.8.11...21.8.12) (2026-12-05)
+
+
+### Features
+
+* **hardening:** a scoped listing marks the mutants the record already accepts ([8bac71c](https://github.com/sava-software/sava-build/commit/8bac71c48469bed276ed3cc797ce8577807c7a3f))
+
+
+### Bug Fixes
+
+* **hardening:** a scoped listing reads the record without following a link, and catches only the file's own failures ([bea59a0](https://github.com/sava-software/sava-build/commit/bea59a011d24368902133f8940f06def9f351ab4))
+
+
+### CI
+
+* the dependency-graph guard says why a dependency did not resolve ([4293d23](https://github.com/sava-software/sava-build/commit/4293d2351933979a9bddf82df186aa36bcf38ddb))
+
 ## [21.8.11](https://github.com/sava-software/sava-build/compare/21.8.10...21.8.11) (2026-12-03)
 
 
