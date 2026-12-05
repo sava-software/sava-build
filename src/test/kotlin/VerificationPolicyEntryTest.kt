@@ -5,6 +5,7 @@ import org.gradle.api.internal.artifacts.verification.verifier.DependencyVerifie
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertThrowsExactly
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -281,13 +282,17 @@ class VerificationPolicyEntryTest {
     // the file's own failure is the one thing reported
     assertEquals("IOException: no such armor", GradleKeyring.read(file, UnreadableKeyringReader::class.java.name)!!.failure)
     assertTrue(GradleKeyring.read(File(dir, "none.keys"))!!.failure!!.startsWith("FileNotFoundException: "))
-    // The JVM's own failure says nothing of Gradle or of the file, so it is thrown as it is from each call that is
-    // made by name, where the reflection wraps it; a method the reader no longer finds is a Gradle that cannot be asked.
+    // An error the method ended in says nothing of whether Gradle can be asked, so it is thrown as it is from each
+    // call that is made by name, where the reflection wraps it: the JVM's own failure, or an assertion that failed in
+    // a reader which was found and ran. A linkage error is a Gradle that cannot be asked, in the reader and in what
+    // the reader gave.
     listOf("reader", "ring", "key").forEach { at ->
       val failing = File(dir, "$at.keys").apply { writeText(at) }
       assertEquals(at, assertThrows(InternalError::class.java, { GradleKeyring.read(failing, ErringKeyringReader::class.java.name) }, at).message)
     }
-    assertNull(GradleKeyring.read(File(dir, "moved.keys").apply { writeText("moved") }, ErringKeyringReader::class.java.name))
+    val erring = { at: String -> GradleKeyring.read(File(dir, "$at.keys").apply { writeText(at) }, ErringKeyringReader::class.java.name) }
+    assertEquals("assertion", assertThrowsExactly(AssertionError::class.java) { erring("assertion") }.message)
+    listOf("moved", "ring moved").forEach { at -> assertNull(erring(at), at) }
 
     // No reader of this plugin's own stands in: the one it has misses keys Gradle reads. So the key's block may be
     // gone and the guard has no problem to report, only that it could not look.
@@ -381,12 +386,13 @@ class UnreadableKeyringReader {
   }
 }
 
-/** Ends in an [Error] where the file's text says: in the reader, in a key ring it gave, or in a key of that ring. */
+/** Ends in the [Error] the file's text names, at the place it names: in the reader, in a key ring it gave, or in a key of that ring. */
 class ErringKeyringReader {
   companion object {
     @JvmStatic
     fun loadKeyRingFile(file: File): List<Any> = when (val at = file.readText()) {
       "reader" -> throw InternalError(at)
+      "assertion" -> throw AssertionError(at)
       "moved" -> throw NoSuchMethodError(at)
       else -> listOf(ErringKeyRing(at))
     }
@@ -394,7 +400,11 @@ class ErringKeyringReader {
 }
 
 class ErringKeyRing(private val at: String) {
-  fun getPublicKeys(): Iterator<Any> = if (at == "ring") throw InternalError(at) else listOf(ErringKey()).iterator()
+  fun getPublicKeys(): Iterator<Any> = when (at) {
+    "ring" -> throw InternalError(at)
+    "ring moved" -> throw NoSuchMethodError(at)
+    else -> listOf(ErringKey()).iterator()
+  }
 }
 
 class ErringKey {

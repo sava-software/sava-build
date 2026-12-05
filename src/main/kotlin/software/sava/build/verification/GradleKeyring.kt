@@ -63,13 +63,15 @@ internal object GradleKeyring {
   }
 
   /**
-   * [Method.invoke], except that the JVM's own failure inside the method is thrown as it is. Wrapped
-   * as the reflection hands it over, it would pass for a Gradle that cannot be asked, and a check
-   * that ran out of memory would end in a warning.
+   * [Method.invoke], except that an [Error] the method ended in is thrown as it is. Wrapped as the
+   * reflection hands it over, it would pass for a Gradle that cannot be asked, and a check that ran
+   * out of memory, or whose reader was found, ran and failed an assertion, would end in a warning
+   * that names the wrong cause. A linkage error thrown from here meets the same clauses of [read]
+   * as one met while the class or the method is looked up: that is a Gradle that cannot be asked.
    */
   private fun Method.call(target: Any?, vararg arguments: Any?): Any? = try {
     invoke(target, *arguments)
   } catch (e: InvocationTargetException) {
-    throw e.cause as? VirtualMachineError ?: e
+    throw e.cause as? Error ?: e
   }
 }
