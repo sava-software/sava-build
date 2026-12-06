@@ -781,7 +781,9 @@ policy and for every change to one:
    run is in addition to the first, which checks the class path every other build loads.
 
    After a policy edit `verificationKeyStatus` runs beside this check
-   ([Key status](#key-status)): it asks the network, so `check` does not carry it.
+   ([Key status](#key-status)): it asks the network, so `check` does not carry it. It reads
+   only the keys the policy still trusts, so a key that is about to lose its rule is looked
+   up before the edit (step 2's conversion).
 
 2. A "Dependency verification failed" report names each refused artifact and the reason.
    A refusal that only the graph of an included sibling repository brings is the exception
@@ -805,8 +807,16 @@ policy and for every change to one:
      asks for one. The pom beside a `.module` file it fetches and does not check while it
      reads the module file; served without its marker, or without the module file, that pom
      is checked and, having no entry, refused.
-     1. Take the checksums while the rule still stands, and before the sava-build pin moves
-        when it is the new guard that asks: run every build strictly from an empty
+     1. Look the key up first. Run `verificationKeyStatus` while the rule still names the
+        key, and read the key's own line in its receipt ([Key status](#key-status)), the
+        revocation and its reason, even where the task passes: a sava-build older than
+        21.8.12 only warns of a revoked key that is trusted at an exact version, and once the
+        rule is gone the task no longer reads the key. A key whose status a server left
+        undecided has not been looked up, and the run is repeated until the servers answer.
+        A key revoked as compromised, or with no reason given, is not converted this way
+        (below). Then take the checksums while the rule still stands, and before the
+        sava-build pin moves when it is the new guard that asks: run every build strictly
+        from an empty
         `GRADLE_USER_HOME` (step 4) and with `-Dmaven.repo.local=<an empty directory>`, so
         that each file is one Gradle fetched and accepted under the key's own rule. In that
         home the files Gradle checked are the ones with an `.asc` beside
