@@ -2849,7 +2849,10 @@ Copy the block printed by `./gradlew :module:hardeningAgentTemplate` (or
 `./gradlew :hardeningAgentTemplate` when the root project owns hardening) into the
 repo's `AGENTS.md`, keeping its start and end comment lines so the copy can be found
 and replaced on a later upgrade. Put repository-specific facts (suite roster, whether
-only its owner consumes its releases, fuzz budgets, module notes) outside that block. The
+only its owner consumes its releases, fuzz budgets, module notes) outside that block. Keep
+the whole block, through its end marker, in the part of `AGENTS.md` that every agent's
+harness reads: a harness that reads only the head of the file tells the model nothing of
+the rest. The
 block is short by design: it lists what an agent must do and where the reasons live. Nothing checks
 the copy — a stale block costs a wrong instruction, not a red build — so re-copy it
 when the printed block changes, and read HARDENING.md, not the block, when a rule
