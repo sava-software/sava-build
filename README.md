@@ -807,13 +807,15 @@ policy and for every change to one:
      is checked and, having no entry, refused.
      1. Take the checksums while the rule still stands, and before the sava-build pin moves
         when it is the new guard that asks: run every build strictly from an empty
-        `GRADLE_USER_HOME` (step 4), so that each file is one Gradle accepted under the key's
-        own rule. In that home the files Gradle checked are the ones with an `.asc` beside
+        `GRADLE_USER_HOME` (step 4) and with `-Dmaven.repo.local=<an empty directory>`, so
+        that each file is one Gradle fetched and accepted under the key's own rule. In that
+        home the files Gradle checked are the ones with an `.asc` beside
         them; take `shasum -a 256` of each one the key signed (`gpg --list-packets` on the
         `.asc` prints the signature's key id, the last sixteen digits of the fingerprint the
         rule carries). Take the sources jar of each converted module as well, where it
         publishes one, whether or not the IDE has asked for it yet. No build of the
-        repository asks for a sources jar, so a scratch build does, in the same home. It
+        repository asks for a sources jar, so a scratch build does, in the same home and
+        with the same property. It
         sits outside the checkout, where the guard does not take it for a standalone build
         of the repository, and holds an empty `settings.gradle.kts`, a `gradle/` directory
         with links to this checkout's policy and keyring (links, not copies, so that
@@ -840,7 +842,7 @@ policy and for every change to one:
         ```
 
         ```bash
-        ./gradlew -p <that directory> --no-configuration-cache --dependency-verification strict sources
+        ./gradlew -p <that directory> -Dmaven.repo.local=<an empty directory> --no-configuration-cache --dependency-verification strict sources
         ```
 
         Each version has a configuration of its own: asked for together, two versions of a
@@ -873,12 +875,14 @@ policy and for every change to one:
         does not declare.
      2. Compare each checksum with a copy that predates the conversion where one exists,
         such as the same file in a Gradle home that has held it for months. A file the cold
-        run took from the Maven local repository is no second copy: an empty Gradle home
-        still uses that file when the remote's checksum matches it, and the run's `--info`
-        output names both (`Found locally available resource with matching checksum`). Its
-        modification time can be the server's and not the day this machine got it, so it
-        gives no held-since date. The checksum fixes the bytes the policy already trusted
-        and proves nothing more about them.
+        run took from the Maven local repository is no second copy: without the property
+        above an empty Gradle home still uses that file when the remote's checksum matches
+        it, and the run's `--info` output names both
+        (`Found locally available resource with matching checksum`). With the property the
+        Maven local copy is one more to compare with. Its modification time can be the
+        server's and not the day this machine got it, so it gives no held-since date. The
+        checksum fixes the bytes the policy already trusted and proves nothing more about
+        them.
      3. Enter the files, then delete the rule and the key's list line; a key that
         sava-build's list does not name keeps its line, marked `must-not-vouch`. Entries
         first: where the file is on the settings class path, as foojay-resolver's is in
@@ -888,12 +892,13 @@ policy and for every change to one:
         of these entries (`<ignored-key …> skips that key's signatures`, with advice to
         authenticate the key that does not apply here), so no run passes between entering
         the files and moving the pins.
-     4. Run step 1's check and step 4's cold run again, and in that run's empty home each
-        scratch build's `sources` again. With the rule gone, that run refuses a sources jar
-        that has no entry; no build of the repository does, and the IDE's next sync would be
-        the first to. See it refuse once: with one sources entry taken out of the working
-        tree, the same run fails and names that jar. A scratch build whose links point
-        nowhere verifies nothing and passes either way.
+     4. Run step 1's check and step 4's cold run again, the cold run with the same
+        `-Dmaven.repo.local` as before, and then, in that run's empty home, each scratch
+        build's `sources` command again. With the rule gone, a scratch build refuses a
+        sources jar that has no entry; no build of the repository does, and the IDE's next
+        sync would be the first to. See it refuse once: with one sources entry taken out of
+        the working tree, the same run fails and names that jar. A scratch build whose links
+        point nowhere verifies nothing and passes either way.
 
      What decides is whether the key's rule still stands: while it does, every file of the
      release that Gradle checks is entered this way, the sources jar and any other this
