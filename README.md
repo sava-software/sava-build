@@ -780,7 +780,15 @@ policy and for every change to one:
    lines and keyring blocks with it, and they come back only from git history. The second
    run is in addition to the first, which checks the class path every other build loads.
 
+   After a policy edit `verificationKeyStatus` runs beside this check
+   ([Key status](#key-status)): it asks the network, so `check` does not carry it.
+
 2. A "Dependency verification failed" report names each refused artifact and the reason.
+   A refusal that only the graph of an included sibling repository brings is the exception
+   to every case below: it is answered with `--dependency-verification lenient` on that run
+   and never with a rule ([The policy and what it trusts](#the-policy-and-what-it-trusts)).
+   Lenient demotes every refusal of that run to a report, so read it: each refusal that is
+   not the sibling graph's alone is settled by the cases below.
    - **A bump under a key listed as unauthenticated** (the PIT and ArcMutate signers, a
      library signer with no publisher source): check the release, then change the `version`
      on that key's rule, unless its line gives a reason to stop. For the PIT and ArcMutate
