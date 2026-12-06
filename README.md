@@ -878,7 +878,11 @@ policy and for every change to one:
         jar, and find none where the real build's repository holds one.
 
         The run prints each sources jar Gradle accepted under the key's rule, the file to
-        take the checksum of. A module comes off a list only when the repository that
+        take the checksum of, when both links of that scratch build are this checkout's
+        policy and keyring (`[ <link> -ef <file> ]` holds for each). With links that point
+        nowhere the build verifies nothing and prints the jars all the same, and with links
+        to another checkout it verifies that one's policy. A module comes off a list only
+        when the repository that
         supplies it to the real build under that block has no sources jar for that version,
         as none has for a parent pom or a BOM. The run then fails with
         `Could not find <name>-<version>-sources.jar` and names the location it searched, and
@@ -910,11 +914,13 @@ policy and for every change to one:
         the files and moving the pins.
      4. Run step 1's check and step 4's cold run again, the cold run with the same
         `-Dmaven.repo.local` as before, and then, in that run's empty home, each scratch
-        build's `sources` command again. With the rule gone, a scratch build refuses a
-        sources jar that has no entry; no build of the repository does, and the IDE's next
-        sync would be the first to. See it refuse once: with one sources entry taken out of
-        the working tree, the same run fails and names that jar. A scratch build whose links
-        point nowhere verifies nothing and passes either way.
+        build's `sources` command again, each build's two links checked as in sub-step 1.
+        With the rule gone, a scratch build refuses a sources jar that has no entry; no
+        build of the repository does, and the IDE's next sync would be the first to. See
+        one of them refuse once: keep a copy of the policy file, delete from the working
+        tree the sources entry of one module on its list, and its run fails and names the
+        jar. Copy the file back and run it again on the complete policy. That refusal shows
+        one build's links at work; the other builds rest on the link check.
 
      What decides is whether the key's rule still stands: while it does, every file of the
      release that Gradle checks is entered this way, the sources jar and any other this
