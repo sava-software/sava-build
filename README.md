@@ -813,8 +813,14 @@ policy and for every change to one:
         21.8.12 only warns of a revoked key that is trusted at an exact version, and once the
         rule is gone the task no longer reads the key. A key whose status a server left
         undecided has not been looked up, and the run is repeated until the servers answer.
-        A key revoked as compromised, or with no reason given, is not converted this way
-        (below). Then take the checksums while the rule still stands, and before the
+        Nor has a revoked key whose line carries a server's error in its reason, and that
+        run is repeated too: a revocation read from one server decides the state, and the
+        server that did not answer may hold a harder one. A key no server holds has no
+        revocation to read: what its publisher says of the key today is read in the
+        lookup's place, and without that its files are held to what the next case asks of
+        a release this policy has never trusted. A key revoked as compromised, or with no
+        reason given, is not converted this way (below). Then take the checksums while the
+        rule still stands, and before the
         sava-build pin moves when it is the new guard that asks: run every build strictly
         from an empty
         `GRADLE_USER_HOME` (step 4) and with `-Dmaven.repo.local=<an empty directory>`, so
