@@ -1,5 +1,27 @@
 # Changelog
 
+## [21.8.12](https://github.com/sava-software/sava-build/compare/21.8.11...21.8.12) (2026-12-06)
+
+
+### Features
+
+* **hardening:** a scoped listing marks the mutants the record already accepts ([8bac71c](https://github.com/sava-software/sava-build/commit/8bac71c48469bed276ed3cc797ce8577807c7a3f))
+
+
+### Bug Fixes
+
+* **hardening:** a scoped listing reads the record without following a link, and catches only the file's own failures ([bea59a0](https://github.com/sava-software/sava-build/commit/bea59a011d24368902133f8940f06def9f351ab4))
+* **verification:** a failing JVM fails the keyring check instead of ending in its warning ([62f2ebf](https://github.com/sava-software/sava-build/commit/62f2ebf784322212da7d48729368c275e46dc3ff))
+* **verification:** a key that must not vouch is trusted for nothing, and a checksum admits each file it signed ([8613714](https://github.com/sava-software/sava-build/commit/861371453cab6721c829ab0641dcafb6cf9a9e53))
+* **verification:** an error inside Gradle's keyring reader fails the check, whatever its kind ([24de3d1](https://github.com/sava-software/sava-build/commit/24de3d1721add0e8331e59fd908d2d19ecfa5888))
+* **verification:** the guard names the step that converts an old key, and the step says which sources jars ([48077e0](https://github.com/sava-software/sava-build/commit/48077e0f5c49d7851c29e1e4d06c9b6ddebc05c7))
+* **verification:** the guard reads the four settings where Gradle reads them ([b54c52b](https://github.com/sava-software/sava-build/commit/b54c52bf19b894c955f6fe99872f8614e5ef1d3a))
+
+
+### CI
+
+* the dependency-graph guard says why a dependency did not resolve ([4293d23](https://github.com/sava-software/sava-build/commit/4293d2351933979a9bddf82df186aa36bcf38ddb))
+
 ## [21.8.11](https://github.com/sava-software/sava-build/compare/21.8.10...21.8.11) (2026-12-03)
 
 
