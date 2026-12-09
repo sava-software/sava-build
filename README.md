@@ -687,7 +687,7 @@ graph never meets leaves with its keyring block and any list line, a key that mu
 with its entries and its block once nothing it signed is resolved (a `must-not-vouch` line the
 repository wrote for it stays, since it is then all that keeps a later write from bringing the
 key back as a rule), and the proof that nothing
-was lost is a write run over the trimmed files that changes nothing but the rules it drafts
+was lost is a write run over the trimmed files that changes nothing but what it drafts
 for keys that must not vouch (step 3), then step 4's run of every build from an empty
 `GRADLE_USER_HOME`. A key a trim dropped comes back from git
 history, its exact-version rule, its list line and its keyring block together, or for a key
@@ -702,7 +702,11 @@ which the guard refuses; the guard's widening fixes, drop the version or trust t
 publisher's group or module, are for a current key the publisher confirms or gradle/gradle
 corroborates and never for a key that must not vouch, whoever corroborates it (gradle/gradle
 trusts `12D16069219C90212A974D119AE296FD02E9F65B`, the retired release manager's key behind
-commons-math3 3.2, for the whole module): the guard refuses every rule for such a key. Gradle keeps the parent POMs and imported BOMs
+commons-math3 3.2, for the whole module): the guard refuses every rule for such a key. So a
+chain of such a key that a trim took while the key still had rules, before the policy was
+converted, does not come back from history: that commit holds rules the guard refuses and no
+entries, and the chain's files are held to what step 2 asks of a release this policy has
+never trusted. Gradle keeps the parent POMs and imported BOMs
 of every POM it parses among that module's metadata and checks them on every run; a POM that
 defers to Gradle Module Metadata (`do_not_remove: published-with-gradle-metadata`) it parses,
 parent and imports included, only while it has nothing cached for that module, and then uses
@@ -713,8 +717,9 @@ cold cache fetched it (2026-11-02). A write run names
 nothing that only the IDE sync or a workflow's init script resolves (the Gradle sources zip
 under `gradle:gradle`, the sources of the Kotlin libraries Gradle embeds under
 `org.jetbrains.kotlin` in a build whose own class paths hold no Kotlin, Groovy's sources in a
-build that compiles against the Gradle API, an unsigned module's sources jar, the
-dependency-graph plugin), so those rules keep their scopes and keys through a trim, and a sources pin stays while its module is on a class
+build that compiles against the Gradle API, an unsigned module's sources jar, the sources
+jar of a module whose key must not vouch, the
+dependency-graph plugin), so those rules keep their scopes and keys through a trim, and a sources pin or entry stays while its module is on a class
 path: no command-line run checks them, and the IDE's next sync, or for the dependency-graph
 plugin the dependency-submission workflow, refuses what a trim took (the end of Adopting and
 updating, below). A repository with no build that compiles against the Gradle API, whose
@@ -859,17 +864,28 @@ policy and for every change to one:
         a repository the build's block declares. The remedy is never a repository that block
         does not declare.
      2. Compare each checksum with a copy that predates the conversion where one exists,
-        such as the same file in a Gradle home that has held it for months. The checksum
-        fixes the bytes the policy already trusted and proves nothing more about them.
+        such as the same file in a Gradle home that has held it for months. A file the cold
+        run took from the Maven local repository is no second copy: an empty Gradle home
+        still uses that file when the remote's checksum matches it, and the run's `--info`
+        output names both (`Found locally available resource with matching checksum`). Its
+        modification time can be the server's and not the day this machine got it, so it
+        gives no held-since date. The checksum fixes the bytes the policy already trusted
+        and proves nothing more about them.
      3. Enter the files, then delete the rule and the key's list line; a key that
         sava-build's list does not name keeps its line, marked `must-not-vouch`. Entries
         first: where the file is on the settings class path, as foojay-resolver's is in
         every consumer, a policy with neither rule nor entry refuses the build before the
-        guard can say anything.
+        guard can say anything. Where it is a sava-build bump that brings this guard, the
+        pins move now, in one commit with the policy: a guard older than 21.8.12 refuses each
+        of these entries (`<ignored-key …> skips that key's signatures`, with advice to
+        authenticate the key that does not apply here), so no run passes between entering
+        the files and moving the pins.
      4. Run step 1's check and step 4's cold run again, and in that run's empty home each
         scratch build's `sources` again. With the rule gone, that run refuses a sources jar
         that has no entry; no build of the repository does, and the IDE's next sync would be
-        the first to.
+        the first to. See it refuse once: with one sources entry taken out of the working
+        tree, the same run fails and names that jar. A scratch build whose links point
+        nowhere verifies nothing and passes either way.
 
      What decides is whether the key's rule still stands: while it does, every file of the
      release that Gradle checks is entered this way, the sources jar and any other this
@@ -892,8 +908,10 @@ policy and for every change to one:
      - a copy known to predate any possible compromise of the key, such as the same file in
        a Gradle home or a Maven local repository. The day the key was retired or expired
        does not give that cutoff by itself, since a key can be taken while it is still in
-       use, so the commit says what is known of the key and since when the copy was held,
-       and a copy that this does not show to be early enough is not such a copy.
+       use, so the commit says what is known of the key and since when the copy was held
+       (for a file in a Maven local repository that is not its modification time, which can
+       be the server's), and a copy that this does not show to be early enough is not such a
+       copy.
 
      A pin already reviewed for the same file, in another policy of the fleet or in
      sava-build's own, shows that both hold the same bytes and counts only as far as the
@@ -946,9 +964,11 @@ policy and for every change to one:
    `<ignored-keys>` fallback, with checksums, for a key it cannot find, after which that
    signature is never checked; for every key that must not vouch whose signature it can
    check it drafts a rule again, some wider than any the policy held (a module without its
-   version, a whole group), and `<pgp>` entries beside them, all of which the guard refuses
-   and none of which is kept, so every write over such a policy has those lines to discard,
-   while the key's reviewed entries come through it as they were;
+   version, a whole group), and `<pgp>` lines beside them or inside the key's reviewed
+   entries (one consumer's audit write put one into the entries of two parent poms), all of
+   which the guard refuses and none of which is kept, so every write over such a policy has
+   those lines to discard, the ones inside an entry among them, and apart from such a line
+   the key's reviewed entries come through it as they were;
    it never removes a stale entry; and it consults key servers
    while writing, whatever `<key-servers enabled="false"/>` says, unless the run is
    `--offline`, so authenticate any key it adds. `--export-keys` writes every key
@@ -1010,12 +1030,15 @@ sources and module under the `org.apache.groovy` key, in a build that compiles a
 Gradle API (this one, and sava's `gradle/plugins`); the sources jar of each module on a
 source set's, a build script's or the settings script's class path, in the build and any it
 includes, which passes under the rule that admits the jar when the module's key signs it
-too, and needs a pin of its own, beside the jar's, when the module is unsigned and publishes
-one; and the class path of a source set that no step above builds, such as the git-ignored
+too, needs a pin of its own, beside the jar's, when the module is unsigned and publishes
+one, and needs an entry of its own when the module's key must not vouch (step 2); and the
+class path of a source set that no step above builds, such as the git-ignored
 `scratch` suite HARDENING.md has each hardened project register. An IDE or plugin update
 can add a case. No command-line run therefore checks what only those cases rest on:
 a rule, a scope or a keyring block that nothing on the command line uses, an unsigned
-module's sources pin and, after a wrapper bump, that the sources zip and the Kotlin and
+module's sources pin, the sources entry of a module whose key must not vouch (step 2's
+scratch build is the one run that asks for it) and, after a wrapper bump, that the sources
+zip and the Kotlin and
 Groovy the new Gradle embeds are still signed by the keys the rules trust (gradle.org/keys
 lists Gradle Inc.'s). A session that edits one of them, bumps the wrapper, or adds a build
 that compiles against the Gradle API says so where
