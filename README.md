@@ -809,8 +809,8 @@ policy and for every change to one:
      is checked and, having no entry, refused.
      1. Look the key up first. Run `verificationKeyStatus` while the rule still names the
         key, and read the key's own line in its receipt ([Key status](#key-status)), the
-        revocation and its reason, even where the task passes: a sava-build older than
-        21.8.12 only warns of a revoked key that is trusted at an exact version, and once the
+        revocation and its reason, even where the task passes: a sava-build from 21.8.2 to
+        21.8.11 only warns of a revoked key that is trusted at an exact version, and once the
         rule is gone the task no longer reads the key. A key whose status a server left
         undecided has not been looked up, and the run is repeated until the servers answer.
         Nor has a revoked key whose line carries a server's error in its reason, and that
@@ -838,7 +838,8 @@ policy and for every change to one:
         `hashed` is not the signer's. A revocation with any other reason, or with none,
         bars this conversion whatever the receipt says: it counts as none given, and a
         key revoked as compromised, or with no reason given, is not converted this way
-        (below). Then take the checksums while the
+        (below). A sava-build older than 21.8.2 has no such task, and there the two
+        commands are the lookup. Then take the checksums while the
         rule still stands, and before the
         sava-build pin moves when it is the new guard that asks: run every build strictly
         from an empty
