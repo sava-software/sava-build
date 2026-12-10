@@ -825,20 +825,29 @@ policy and for every change to one:
         the task asks, these two unless `-PsavaBuildKeyServers` names others:
 
         ```bash
-        curl -fsS 'https://keys.openpgp.org/pks/lookup?op=get&options=mr&search=0x<fingerprint>' | gpg --list-packets
-        curl -fsS 'https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0x<fingerprint>' | gpg --list-packets
+        home=$(mktemp -d) && n=0 &&
+        for server in https://keys.openpgp.org https://keyserver.ubuntu.com; do
+          n=$((n + 1)); echo "== $server"
+          curl -fsSL --proto-redir '=https' -o "$home/$n.asc" "${server%/}/pks/lookup?op=get&options=mr&search=0x<fingerprint>" || continue
+          gpg --homedir "$home" --dearmor < "$home/$n.asc" > "$home/$n.gpg" || continue
+          gpg --homedir "$home" --no-default-keyring --keyring "$home/$n.gpg" --with-colons --with-fingerprint --with-subkey-fingerprint --list-keys
+          gpg --homedir "$home" --list-packets "$home/$n.gpg"
+        done
         ```
 
-        A server's `404` is its answer that it holds no copy; any other failure, and an
-        answer in which no `keyid:` line of the key or subkey packets is the last sixteen
-        digits of the fingerprint, is a server that did not answer. A signature packet of
-        `sigclass 0x20` revokes the key, and one of `0x28` the subkey whose packet it
-        follows; its reason is its `hashed subpkt 29` line, `revocation reason 0x01` for
-        superseded and `0x03` for retired, and a reason on a line that does not begin
-        `hashed` is not the signer's. A revocation with any other reason, or with none,
-        bars this conversion whatever the receipt says: it counts as none given, and a
-        key revoked as compromised, or with no reason given, is not converted this way
-        (below). A sava-build older than 21.8.2 has no such task, and there the two
+        GnuPG runs there in a home of its own, since one that uses `keyboxd` ignores
+        `--keyring`. A server's `404` is its answer that it holds no copy; any other
+        failure, and a saved answer that holds more than one `pub` record or none of whose
+        `fpr` records is the fingerprint, all forty digits, is a server that did not
+        answer. The packets are read from that same file. A
+        signature packet of `sigclass 0x20` revokes the key, and one of `0x28` the subkey
+        whose packet it follows; its reason is the `revocation reason` on its
+        `hashed subpkt 29` line, `critical hashed subpkt 29` where the signer marked it
+        so: `0x01` for superseded and `0x03` for retired. A reason on a `subpkt 29` line
+        without `hashed` is not the signer's. A revocation with any other reason, or with
+        none, bars this conversion whatever the receipt says: it counts as none given, and
+        a key revoked as compromised, or with no reason given, is not converted this way
+        (below). A sava-build older than 21.8.2 has no such task, and there these
         commands are the lookup. Then take the checksums while the
         rule still stands, and before the
         sava-build pin moves when it is the new guard that asks: run every build strictly
