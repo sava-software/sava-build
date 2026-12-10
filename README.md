@@ -754,8 +754,8 @@ policy and for every change to one:
    an exact-version rule or a pin makes the bump a trim. The reports fetch no jar and name no
    parent POM, so they replace neither step 3's write run nor step 4's cold run, and they
    show nothing of the plugin class path: what a sava-build bump takes off it, as 21.8.5
-   took the JMH plugin and its chain, shows only when the modules an empty home fetched are
-   compared with the policy.
+   took the JMH plugin and its chain, shows only when the modules an empty home (step 4)
+   fetched are compared with the policy.
 
    A build that declares the dependency-analysis plugin [on demand](#dependency-analysis)
    owes this step a second run, with the property set, and step 3's write and step 4's cold
@@ -772,7 +772,7 @@ policy and for every change to one:
    became of the rules only the chain meets: in one consumer it still passed with six of
    them deleted, the `org.jetbrains.kotlin` rule among them, and only the audit run refused.
    Which rules those are differs by graph (sava's own class paths still hold Kotlin) and
-   shows in an empty Gradle home: list the module directories under
+   shows in an empty Gradle home (step 4): list the module directories under
    `caches/modules-2/files-2.1` after the runs without the property, run the audit in the
    same home, and compare. In sava, measured at its adoption of 21.8.9 (the plugin at
    3.20.4), they were eleven rules under nine keys, two of them exact-version rules for keys
@@ -843,15 +843,16 @@ policy and for every change to one:
         rule still stands, and before the
         sava-build pin moves when it is the new guard that asks: run every build strictly
         from an empty
-        `GRADLE_USER_HOME` (step 4) and with `-Dmaven.repo.local=<an empty directory>`, so
+        `GRADLE_USER_HOME` (step 4), with `GRADLE_RO_DEP_CACHE` unset as there, and with
+        `-Dmaven.repo.local=<an empty directory>`, so
         that each file is one Gradle fetched and accepted under the key's own rule. In that
         home the files Gradle checked are the ones with an `.asc` beside
         them; take `shasum -a 256` of each one the key signed (`gpg --list-packets` on the
         `.asc` prints the signature's key id, the last sixteen digits of the fingerprint the
         rule carries). Take the sources jar of each converted module as well, where it
         publishes one, whether or not the IDE has asked for it yet. No build of the
-        repository asks for a sources jar, so a scratch build does, in the same home and
-        with the same property. It
+        repository asks for a sources jar, so a scratch build does, in the same home, with
+        that variable unset and with the same property. It
         sits outside the checkout, where the guard does not take it for a standalone build
         of the repository, and holds an empty `settings.gradle.kts`, a `gradle/` directory
         with links to this checkout's policy and keyring (links, not copies, so that
@@ -878,7 +879,7 @@ policy and for every change to one:
         ```
 
         ```bash
-        ./gradlew -p <that directory> -Dmaven.repo.local=<an empty directory> --no-configuration-cache --dependency-verification strict sources
+        env -u GRADLE_RO_DEP_CACHE ./gradlew -p <that directory> -Dmaven.repo.local=<an empty directory> --no-configuration-cache --dependency-verification strict sources
         ```
 
         Each version has a configuration of its own: asked for together, two versions of a
@@ -932,8 +933,9 @@ policy and for every change to one:
         of these entries (`<ignored-key …> skips that key's signatures`, with advice to
         authenticate the key that does not apply here), so no run passes between entering
         the files and moving the pins.
-     4. Run step 1's check and step 4's cold run again, the cold run with the same
-        `-Dmaven.repo.local` as before, and then, in that run's empty home, each scratch
+     4. Run step 1's check and step 4's cold run again, the cold run as before, with
+        `GRADLE_RO_DEP_CACHE` unset and the same `-Dmaven.repo.local`, and then, in that
+        run's empty home, each scratch
         build's `sources` command again, each build's two links checked as in sub-step 1.
         With the rule gone, a scratch build refuses a sources jar that has no entry; no
         build of the repository does, and the IDE's next sync would be the first to. See
@@ -1069,7 +1071,9 @@ policy and for every change to one:
    copy only the `org.gradle.java.*` lines of your `gradle.properties`, keep the environment
    variables those lines name (`org.gradle.java.installations.fromEnv=JAVA_HOME` needs
    `JAVA_HOME`, which an `env -i` drops), and pass package credentials as
-   `ORG_GRADLE_PROJECT_*` environment variables. Offline use needs an online run first; cached signature files
+   `ORG_GRADLE_PROJECT_*` environment variables. Leave `GRADLE_RO_DEP_CACHE` unset: the
+   read-only dependency cache it names serves metadata and files without fetching them, so
+   the run is not cold and the home never holds what that cache served. Offline use needs an online run first; cached signature files
    alone do not prove an offline run can resolve them. A cold run resolves and verifies every
    class path but re-executes no task whose outputs are present, since task history lives in
    the project's own `.gradle` directory: it proves resolution, not a test run.
