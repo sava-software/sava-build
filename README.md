@@ -818,8 +818,27 @@ policy and for every change to one:
         server that did not answer may hold a harder one. A key no server holds has no
         revocation to read: what its publisher says of the key today is read in the
         lookup's place, and without that its files are held to what the next case asks of
-        a release this policy has never trusted. A key revoked as compromised, or with no
-        reason given, is not converted this way (below). Then take the checksums while the
+        a release this policy has never trusted. The line does not show every revocation
+        a certificate holds: the task reads no further than the first one listed for a key
+        or for a subkey, and of a subkey the rule does not name it notes a date at most.
+        So the whole certificate of each key to convert is read as well, from each server
+        the task asks, these two unless `-PsavaBuildKeyServers` names others:
+
+        ```bash
+        curl -fsS 'https://keys.openpgp.org/pks/lookup?op=get&options=mr&search=0x<fingerprint>' | gpg --list-packets
+        curl -fsS 'https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0x<fingerprint>' | gpg --list-packets
+        ```
+
+        A server's `404` is its answer that it holds no copy; any other failure, and an
+        answer in which no `keyid:` line of the key or subkey packets is the last sixteen
+        digits of the fingerprint, is a server that did not answer. A signature packet of
+        `sigclass 0x20` revokes the key, and one of `0x28` the subkey whose packet it
+        follows; its reason is its `hashed subpkt 29` line, `revocation reason 0x01` for
+        superseded and `0x03` for retired, and a reason on a line that does not begin
+        `hashed` is not the signer's. A revocation with any other reason, or with none,
+        bars this conversion whatever the receipt says: it counts as none given, and a
+        key revoked as compromised, or with no reason given, is not converted this way
+        (below). Then take the checksums while the
         rule still stands, and before the
         sava-build pin moves when it is the new guard that asks: run every build strictly
         from an empty
