@@ -1,7 +1,7 @@
 # Signing keys that ../verification-metadata.xml trusts only for exact versions.
 # The verificationPolicy check (part of check) fails when a rule for one of these keys has
 # no version or is a regex, when a key that is not listed here has one, and when a listed
-# key is used by no rule any more. One key per line:
+# key is used by no rule any more, unless its line marks it must-not-vouch. One key per line:
 # <fingerprint> <why it stays version-scoped>
 # This policy lists none today.
 #

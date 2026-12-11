@@ -659,6 +659,7 @@ The policy trusts, and nothing else:
   key's block stays there. The checksum's `reason` begins `Signed by a key that must not
   vouch`: a write run writes the same shape, under reasons of its own, for a file whose
   signature did not verify, and the guard takes the reason as the mark of a reviewed entry.
+  It reads only how the reason begins, and no `origin`.
   An entry holds the ignored keys and the one checksum and nothing else, and a file has one
   entry, because Gradle admits a file under any SHA-256 value any entry for it offers. Keeping
   the rule and adding checksums beside it would not do: Gradle then still admits on the key
@@ -697,7 +698,11 @@ history, its exact-version rule, its list line and its keyring block together, o
 that must not vouch its entries and its block
 (`git show <trim commit> -- gradle/verification-metadata.xml gradle/verification-keyring.keys gradle/verification/version-scoped-keys.txt | git apply -R`
 reverses everything that commit dropped from those files, so keep only that key's rule,
-line and block, or trim such a chain in a commit of its own, and review the result), never
+line and block, or trim such a chain in a commit of its own, and review the result; where
+`git apply -R --check` refuses the patch, since a later commit edited the lines around
+them, they are copied by hand from the files as they stood before the trim, such as
+`git show '<trim commit>^:gradle/verification-metadata.xml'`, quoted since zsh's extended
+globbing reads `^`), never
 from a write run: Gradle consults key servers while writing whatever
 `<key-servers enabled="false"/>` says, unless the run is `--offline`, and writes the key
 back as an exact-version rule without its list line or as per-artifact `<pgp>` entries,
@@ -723,8 +728,9 @@ under `gradle:gradle`, the sources of the Kotlin libraries Gradle embeds under
 build that compiles against the Gradle API, an unsigned module's sources jar, the sources
 jar of a module whose key must not vouch, the
 dependency-graph plugin), so those rules keep their scopes and keys through a trim, and a sources pin or entry stays while its module is on a class
-path: no command-line run checks them, and the IDE's next sync, or for the dependency-graph
-plugin the dependency-submission workflow, refuses what a trim took (the end of Adopting and
+path, a javadoc entry while it is on a project's `runtimeClasspath`: no run of steps 1, 3 or 4 checks them, and the IDE's next sync, for the dependency-graph
+plugin the dependency-submission workflow, or for a javadoc entry `verifySavaAttestations`,
+refuses what a trim took (the end of Adopting and
 updating, below). A repository with no build that compiles against the Gradle API, whose
 cold run meets Groovy only as the `groovy-bom` that PIT's JUnit plugin imports, scopes its
 `org.apache.groovy` rule to that module at its next policy edit, as it does the Spock key
@@ -807,7 +813,7 @@ policy and for every change to one:
    - **A key that must not vouch, to convert**, when the guard names its rule or
      `verificationKeyStatus` its revocation. For a release Gradle checks the jar, the
      `.module` file or else the pom, each parent pom and BOM, and a sources jar when the IDE
-     asks for one. The pom beside a `.module` file it fetches and does not check while it
+     asks for one, or a sources or javadoc jar when `verifySavaAttestations` does. The pom beside a `.module` file it fetches and does not check while it
      reads the module file; served without its marker, or without the module file, that pom
      is checked and, having no entry, refused.
      1. Look the key up first. Run `verificationKeyStatus` while the rule still names the
@@ -818,7 +824,10 @@ policy and for every change to one:
         undecided has not been looked up, and the run is repeated until the servers answer.
         Nor has a revoked key whose line carries a server's error in its reason, and that
         run is repeated too: a revocation read from one server decides the state, and the
-        server that did not answer may hold a harder one. A key no server holds has no
+        server that did not answer may hold a harder one. A server's `404` is its answer
+        that it holds no copy: a key one server holds, where every other server answers
+        `404`, is decided, with that server alone in its `servers` column. A key no server
+        holds has no
         revocation to read: what its publisher says of the key today is read in the
         lookup's place, and without that its files are held to what the next case asks of
         a release this policy has never trusted. The line does not show every revocation
@@ -857,19 +866,28 @@ policy and for every change to one:
         from an empty
         `GRADLE_USER_HOME` (step 4), with `GRADLE_RO_DEP_CACHE` unset as there, and with
         `-Dmaven.repo.local=<an empty directory>`, so
-        that each file is one Gradle fetched and accepted under the key's own rule. In that
+        that each file is one Gradle fetched and accepted under the key's own rule. A build
+        that declares the dependency-analysis plugin on demand runs both of step 1's
+        invocations in that one home, since only the one with `-PdependencyAudit` fetches
+        the plugin's chain. In that
         home the files Gradle checked are the ones with an `.asc` beside
         them; take `shasum -a 256` of each one the key signed (`gpg --list-packets` on the
         `.asc` prints the signature's key id, the last sixteen digits of the fingerprint the
         rule carries). Take the sources jar of each converted module as well, where it
-        publishes one, whether or not the IDE has asked for it yet. No build of the
-        repository asks for a sources jar, so a scratch build does, in the same home, with
+        publishes one, whether or not the IDE has asked for it yet, and the javadoc jar of
+        each one on the `runtimeClasspath` of a project that applies
+        `software.sava.build.check.attestations`, as every `software.sava.build.java-module`
+        project does: with its documentation check on, the default, `verifySavaAttestations`
+        asks for the sources and the javadoc jar of each module on that class path, whatever
+        its group (of one published with Gradle Module Metadata, the ones that metadata
+        names). Neither step 1's check
+        nor step 4's cold run asks for either jar, so a scratch build does, in the same home, with
         that variable unset and with the same property. It
         sits outside the checkout, where the guard does not take it for a standalone build
         of the repository, and holds an empty `settings.gradle.kts`, a `gradle/` directory
         with links to this checkout's policy and keyring (links, not copies, so that
         sub-step 4's run reads the policy as it then stands), and a `build.gradle.kts` that
-        lists each converted module at each of its versions:
+        lists each jar to take, of each converted module at each of its versions:
 
         ```kotlin
         // The repositories of the build that resolves the modules listed below, in that build's
@@ -879,10 +897,11 @@ policy and for every change to one:
         }
 
         val sources = listOf(
-          "net.sf.jopt-simple:jopt-simple:4.9",
-          "net.sf.jopt-simple:jopt-simple:5.0.4",
+          "net.sf.jopt-simple:jopt-simple:4.9:sources",
+          "net.sf.jopt-simple:jopt-simple:5.0.4:sources",
+          // and "<group>:<name>:<version>:javadoc" for each javadoc jar to take
         ).map {
-          configurations.detachedConfiguration(dependencies.create("$it:sources")).apply { isTransitive = false }
+          configurations.detachedConfiguration(dependencies.create(it)).apply { isTransitive = false }
         }
 
         tasks.register("sources") {
@@ -894,14 +913,18 @@ policy and for every change to one:
         env -u GRADLE_RO_DEP_CACHE ./gradlew -p <that directory> -Dmaven.repo.local=<an empty directory> --no-configuration-cache --dependency-verification strict sources
         ```
 
-        Each version has a configuration of its own: asked for together, two versions of a
-        module resolve to the higher one alone, and the lower one's sources jar is never
+        Each line has a configuration of its own: asked for together, two versions of a
+        module resolve to the higher one alone, and the lower one's jar is never
         requested. The `repositories` block is the one of the build that resolves the listed
-        modules: the settings script's `pluginManagement` block for a module on the settings
-        or a build script's class path, and for one on a project's class path the block
-        sava-build declares for projects
-        ([base.repositories](src/main/kotlin/software.sava.build.base.repositories.settings.gradle.kts))
-        or a standalone build's own. Each block has a scratch build of its own, listing the
+        modules: for a module on the settings or a build script's class path, that script's
+        own `buildscript` repositories, followed, when the script requests a plugin, by the
+        settings script's `pluginManagement` repositories, or by the Gradle Plugin Portal
+        where that block declares none, and for one on a project's class path the block
+        sava-build declares for projects as the version the build pins at this point declares it
+        ([base.repositories](src/main/kotlin/software.sava.build.base.repositories.settings.gradle.kts)
+        is this version's), with the repository's `extraGithubPackageRepos`, each URL once
+        and filtered only where it is one of the built-in ones, or a standalone build's own.
+        Each block has a scratch build of its own, listing the
         modules that block resolves, so a module on a plugin's class path and on a project's
         is listed in two: the real build's cold run prints the URL of each file it fetches
         when `--info` is added, and a module it fetched from more than one repository goes
@@ -910,28 +933,47 @@ policy and for every change to one:
         files: under another order this build can ask one that holds the pom and no sources
         jar, and find none where the real build's repository holds one.
 
-        The run prints each sources jar Gradle accepted under the key's rule, the file to
+        The run prints each jar Gradle accepted under the key's rule, the file to
         take the checksum of, when both links of that scratch build are this checkout's
         policy and keyring (`[ <link> -ef <file> ]` holds for each). With links that point
         nowhere the build verifies nothing and prints the jars all the same, and with links
-        to another checkout it verifies that one's policy. A module comes off a list only
+        to another checkout it verifies that one's policy. A line comes off a list only
         when the repository that
-        supplies it to the real build under that block has no sources jar for that version,
-        as none has for a parent pom or a BOM. The run then fails with
-        `Could not find <name>-<version>-sources.jar` and names the location it searched, and
+        supplies its module to the real build under that block has no such jar for that
+        version, as is usual for a parent pom or a BOM. The run then fails with
+        `Could not find <name>-<version>-sources.jar`, or `-javadoc.jar`, and names the
+        location it searched, and
         that location is in the repository the `--info` run shows the module's own files
-        fetched from under that block. The same message with a location anywhere else shows
+        fetched from under that block. It stops at the first jar it cannot find, so it runs
+        again after each line taken off, until it passes or no line is left. The same message with a location anywhere else shows
         only that the block differs from the build's.
         `Could not find <group>:<name>:<version>` means that no repository of the block
         serves the module: it belongs on another block's list, or the transcription dropped
         a repository the build's block declares. The remedy is never a repository that block
         does not declare.
+
+        Where this conversion moves the sava-build pin and the new version's block for a
+        listed module differs from the old one, one more scratch build carries the new
+        version's block and lists every line of each converted module that block resolves,
+        those the old block's run took off its list included: the
+        repository it selects can
+        serve other bytes, or a jar the old one lacked, and the rule still stands to admit
+        them. A line this build's run takes off its list comes off provisionally, with the
+        location the run searched kept: the real build still resolves under the old block,
+        so no `--info` run yet shows the repository the new version takes the module from,
+        and sub-step 4's cold run is the first that does.
+        A file this build returns with another checksum than the one already taken is not
+        entered twice, since a
+        file has one entry: the pin waits until the difference is explained.
      2. Compare each checksum with a copy that predates the conversion where one exists,
         such as the same file in a Gradle home that has held it for months. A file the cold
         run took from the Maven local repository is no second copy: without the property
         above an empty Gradle home still uses that file when the remote's checksum matches
         it, and the run's `--info` output names both
-        (`Found locally available resource with matching checksum`). With the property the
+        (`Found locally available resource with matching checksum`). The line also prints
+        when a file one repository served, already in the home, answers for the same file
+        asked of another, so the path it names says which: one outside the home is the
+        Maven local copy. With the property the
         Maven local copy is one more to compare with. Its modification time can be the
         server's and not the day this machine got it, so it gives no held-since date. The
         checksum fixes the bytes the policy already trusted and proves nothing more about
@@ -946,13 +988,25 @@ policy and for every change to one:
         authenticate the key that does not apply here), so no run passes between entering
         the files and moving the pins.
      4. Run step 1's check and step 4's cold run again, the cold run as before, with
-        `GRADLE_RO_DEP_CACHE` unset and the same `-Dmaven.repo.local`, and then, in that
-        run's empty home, each scratch
-        build's `sources` command again, each build's two links checked as in sub-step 1.
-        With the rule gone, a scratch build refuses a sources jar that has no entry; no
-        build of the repository does, and the IDE's next sync would be the first to. See
-        one of them refuse once: keep a copy of the policy file, delete from the working
-        tree the sources entry of one module on its list, and its run fails and names the
+        `GRADLE_RO_DEP_CACHE` unset and the same `-Dmaven.repo.local`, and with `--info`
+        where the new version's scratch build took a line off its list: the location that
+        build searched is in the repository this run shows the module's own files fetched
+        from. Where it is anywhere else, that build did not ask the repository the real
+        build uses: with its block corrected and its lines back on its list, it runs with
+        the others below. Then, in the cold
+        run's empty home, the `sources` command of each scratch
+        build that still lists a line, the new version's among them, each build's two
+        links checked as in sub-step 1. The report says which a refusal is: a missing entry
+        is a file this policy has never trusted (next case); a checksum that differs is the
+        same file name served with other bytes, and then the reviewed checksum stays and the
+        commit that moves the pin does not land until the difference is explained. With the
+        rule gone, a scratch build refuses a jar on its list that has no entry; neither step 1's
+        check nor step 4's cold run does. `verifySavaAttestations`, outside `check`, refuses
+        a sources or a javadoc jar it asks for, and the IDE's next sync the
+        sources jar of a module on a class path a sync reads (the end of this section); for
+        a module that only a tool's configuration holds, such as `pitest`, neither asks. See
+        one scratch build refuse once: keep a copy of the policy file, delete from the working
+        tree the entry of one jar on its list, and its run fails and names the
         jar. Copy the file back and run it again on the complete policy. That refusal shows
         one build's links at work; the other builds rest on the link check.
 
@@ -1026,6 +1080,14 @@ policy and for every change to one:
    A new policy adds `-x verificationPolicy` to that run, and so does a trim's write from an
    empty `<trusted-keys/>`: the guard runs before anything resolves and refuses a list whose
    keys no rule names, so the write would fail before it drafts them.
+
+   A build that declares the dependency-analysis plugin on demand writes once more with the
+   property (step 1), adding `-x verificationPolicy` where the run above takes it:
+
+   ```bash
+   ./gradlew --no-configuration-cache -PdependencyAudit --write-verification-metadata pgp,sha256 \
+     --export-keys checkModuleDirectivesScope
+   ```
 
    The result is a candidate, never the reviewed policy. On a tool bump it widens the
    version-scoped key to every version, and it can narrow a publisher key to the one version
@@ -1105,10 +1167,11 @@ too, needs a pin of its own, beside the jar's, when the module is unsigned and p
 one, and needs an entry of its own when the module's key must not vouch (step 2); and the
 class path of a source set that no step above builds, such as the git-ignored
 `scratch` suite HARDENING.md has each hardened project register. An IDE or plugin update
-can add a case. No command-line run therefore checks what only those cases rest on:
+can add a case. No run of steps 1, 3 and 4 therefore checks what only those cases rest on:
 a rule, a scope or a keyring block that nothing on the command line uses, an unsigned
 module's sources pin, the sources entry of a module whose key must not vouch (step 2's
-scratch build is the one run that asks for it) and, after a wrapper bump, that the sources
+scratch build asks for it at a conversion, and `verifySavaAttestations`, outside `check`,
+can ask for one, and for the javadoc entry, on a project's `runtimeClasspath`) and, after a wrapper bump, that the sources
 zip and the Kotlin and
 Groovy the new Gradle embeds are still signed by the keys the rules trust (gradle.org/keys
 lists Gradle Inc.'s). A session that edits one of them, bumps the wrapper, or adds a build

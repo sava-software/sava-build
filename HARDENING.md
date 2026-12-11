@@ -329,6 +329,13 @@ suite's configuration — must be exact, and the refusal names the field, or
 the kind of input, that moved. One limit is accepted: a test that opens a
 Java source file by path reads text no field binds once the classes match,
 so keep such inputs under resources, where the processed copy is bound. A
+test that reads a file by path declares it on its test task
+(`inputs.file(...)`) when the task's inputs do not already capture its
+contents, or `test` stays up to date over a change to it. If a change to that
+file can leave a kept report standing, as a change to a document at the
+repository root can, the test also leaves the suite with `excludeTestClass`:
+the report would otherwise answer for a version of the file the suite never
+observed. A
 suite that runs ArcMutate keeps the source-text rule for `src/main/java`,
 because its `@Generated` filter reads that tree: every source-set file under it
 (Gradle's default excludes aside) must also be byte-identical to the recorded run, so a test-only edit can keep the
@@ -427,7 +434,9 @@ run cheaper. The cost model is directly optimisable:
   triggered initialization and does not re-run between a class's mutants, so the
   fixture can hold a previous mutant's output; a subprocess or network driver
   whose coverage-phase cost is real and whose per-mutant cost arrives later, as
-  insurance against the survivors that would start reaching it. The
+  insurance against the survivors that would start reaching it; a test that reads
+  a file whose change can leave a kept report standing, such as a document at the
+  repository root (above). The
   reason is required — a build with an unargued record fails before PIT starts,
   because a removal narrows what can kill a mutant and leaves nothing in the
   report to say why.
