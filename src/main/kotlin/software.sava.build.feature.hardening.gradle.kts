@@ -29,6 +29,7 @@ import software.sava.build.hardening.Mutant
 import software.sava.build.hardening.MutantStatus
 import software.sava.build.hardening.MutationClassTreeLock
 import software.sava.build.hardening.knownInvalidExecutionClosure
+import software.sava.build.hardening.requestLoweredFuzzJdk
 import software.sava.build.hardening.MutationToolchainRecord
 import software.sava.build.hardening.PitestEvidence
 import software.sava.build.hardening.PitestReportLocation
@@ -250,6 +251,43 @@ val compileForPitest = registerRecompile(
     "compileForPitest", "PIT", mutationClassesDir, hardening.mutationBytecodeRelease)
 val compileForFuzz = registerRecompile(
     "compileForFuzz", "Jazzer", fuzzClassesDir, hardening.bytecodeRelease)
+// The JDK for a lowered bytecodeRelease is chosen once the graph is ready because Gradle reads a
+// JavaExec's launcher while it builds the graph and fixes it on that read.
+run {
+  val toolchains = javaToolchains
+  val toolchainSpec = java.toolchain
+  val release = hardening.bytecodeRelease
+  val thisProject = project
+  gradle.taskGraph.whenReady {
+    val fuzzTasks = allTasks.filterIsInstance<JavaExec>().filter { task ->
+      (task is FuzzRunTask || task is FuzzMinimizeTask) && task.project === thisProject
+    }
+    if (fuzzTasks.isEmpty()) return@whenReady
+    // Jazzer's JVM arguments include --sun-misc-unsafe-memory-access, which a JVM before 23
+    // refuses to start on. A release that cannot be read yet, such as one made from a task's
+    // output, moves no JVM.
+    val lowered = runCatching { release.orNull }.getOrNull()?.takeIf {
+      it >= 23 && it < toolchains.launcherFor(toolchainSpec).get().metadata.languageVersion.asInt()
+    }
+    val loweredTasks = mutableSetOf<JavaExec>()
+    if (lowered != null) {
+      val loweredLauncher = toolchains.launcherFor { requestLoweredFuzzJdk(toolchainSpec, lowered) }
+      fuzzTasks.filter { it.executable == null }.forEach { task ->
+        try {
+          task.javaLauncher.convention(loweredLauncher)
+          loweredTasks += task
+        } catch (lockedOrReadDuringConfiguration: IllegalStateException) {
+          // Gradle 9.9.3's answer to disallowChanges(), finalizeValue() or a read during
+          // configuration; the launcher stays as the consumer left it.
+        }
+      }
+    }
+    // Gradle fixed a JavaExec's launcher while it built the graph, before any listener ran. A
+    // fuzz task no longer declares it an input, so one that keeps its launcher has it fixed here;
+    // a launcher that cannot be read yet is read when the task runs, as before.
+    (fuzzTasks - loweredTasks).forEach { task -> runCatching { task.javaLauncher.orNull } }
+  }
+}
 
 // The 'is this change safe' gate: 'test' plus every registered mutation suite,
 // each finalized by its baseline verification (see the ratchet below).

@@ -347,6 +347,329 @@ class FuzzExecutionCountCaptureTest {
     assertTrue(retainedError.toString(Charsets.UTF_8).contains("quiet stderr"))
     assertEquals(9L, capture.requireUniquePositive("codec"))
   }
+
+  private fun lossMessage(
+    vararg writes: String,
+    toStandard: Boolean = false,
+    forwardAll: Boolean = true,
+    maxLostClassNames: Int = 1000,
+  ): String? {
+    val capture = FuzzExecutionCountCapture(
+      ByteArrayOutputStream(),
+      ByteArrayOutputStream(),
+      forwardAll = forwardAll,
+      maxLostClassNames = maxLostClassNames,
+    )
+    val output = if (toStandard) capture.standardOutput else capture.errorOutput
+    writes.forEach { output.write(it.toByteArray()) }
+    capture.close()
+    return capture.instrumentationLossFailure("fuzz 'codec'")?.message
+  }
+
+  @Test
+  fun `a Jazzer class-file version loss names the class, its version and what sets that version`() {
+    // Jazzer 0.30.0 on a JDK 27, verbatim.
+    val excerpt = "WARN: Failed to instrument java/util/regex/Pattern\$BnM::\n" +
+      "java.lang.IllegalArgumentException: Unsupported class file major version 71\n" +
+      "\tat com.code_intelligence.jazzer.third_party.org.objectweb.asm.ClassReader.<init>(ClassReader.java:200)\n"
+
+    val message = lossMessage(excerpt)
+
+    assertEquals(
+      "fuzz 'codec': Jazzer could not instrument 1 class(es) (java.util.regex.Pattern\$BnM), " +
+        "so this run fuzzed them blind; Jazzer reported class-file major version(s) 71 (Java 27), " +
+        "newer than it reads. Classes on the fuzz class path get their class-file version from their " +
+        "compilation (hardening.bytecodeRelease for this project's), and the JDK's own classes from " +
+        "the JVM, which is a JDK of hardening.bytecodeRelease when that release is 23 or later and " +
+        "below the toolchain's language version, unless the fuzz task sets its own JVM or the build " +
+        "reads or locks its launcher during configuration.",
+      message,
+    )
+  }
+
+  @Test
+  fun `a healthy Jazzer run reports no loss and keeps its execution count`() {
+    // Jazzer 0.30.0 on a JDK 25, excerpt.
+    val healthy = listOf(
+      "Java HotSpot(TM) 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended",
+      "INFO: Loaded 716 hooks from com.code_intelligence.jazzer.runtime.TraceCmpHooks",
+      "INFO: Loaded 8 hooks from com.code_intelligence.jazzer.sanitizers.RegexInjection",
+      "INFO: Loaded 20 hooks from com.code_intelligence.jazzer.sanitizers.XmlParserSsrfGuidance",
+      "INFO: Instrumented demo.fuzz.ParserFuzz (took 10 ms, size +29%)",
+      "INFO: found LLVMFuzzerCustomMutator (0x10521cc20). Disabling -len_control by default.",
+      "INFO: Instrumented demo.fuzz.Parser (took 2 ms, size +73%)",
+      "#2\tINITED cov: 2 ft: 2 corp: 1/1b exec/s: 0 rss: 917Mb",
+      "#200000\tDONE   cov: 17 ft: 38 corp: 26/1354b lim: 1900 exec/s: 0 rss: 917Mb",
+      "###### Recommended dictionary. ######",
+      "\"\\215\\377\\377\\377\" # Uses: 18335",
+      "###### End of recommended dictionary. ######",
+      "Done 200000 runs in 0 second(s)",
+    ).joinToString("\n", postfix = "\n")
+    val capture = FuzzExecutionCountCapture(ByteArrayOutputStream(), ByteArrayOutputStream())
+    capture.errorOutput.write(healthy.toByteArray())
+    capture.close()
+
+    assertEquals(null, capture.instrumentationLossFailure("fuzz 'codec'"))
+    assertEquals(200000L, capture.requireUniquePositive("codec"))
+  }
+
+  @Test
+  fun `a loss line split across writes is still seen`() {
+    val line = "WARN: Failed to instrument java/util/regex/Pattern\$BnM::\n"
+
+    val split = lossMessage("WARN: ", line.removePrefix("WARN: "))
+    val byteAtATime = lossMessage(*line.map(Char::toString).toTypedArray())
+
+    assertTrue(split.orEmpty().contains("(java.util.regex.Pattern\$BnM)"), split)
+    assertTrue(byteAtATime.orEmpty().contains("(java.util.regex.Pattern\$BnM)"), byteAtATime)
+  }
+
+  @Test
+  fun `losses without a class-file version are refused without naming a release`() {
+    listOf(
+      "WARN: Failed to instrument java.lang.Foo in unmodifiable module java.base, skipping\n" to
+        "java.lang.Foo",
+      "WARN: Error retransforming class java.lang.ProcessBuilder:\n" to "java.lang.ProcessBuilder",
+      "WARN: Failed to load bytecode of class com.example.X\n" to "com.example.X",
+    ).forEach { (line, name) ->
+      val message = lossMessage(line).orEmpty()
+      assertTrue(message.contains("could not instrument 1 class(es) ($name)"), message)
+      assertTrue(message.contains("Jazzer printed no class-file version for them"), message)
+      assertFalse(message.contains("bytecodeRelease below"), message)
+    }
+  }
+
+  @Test
+  fun `a class lost by both merge processes counts once and a later Done line does not mask it`() {
+    val loss = "WARN: Failed to instrument java/util/regex/Pattern\$BnM::\n" +
+      "java.lang.IllegalArgumentException: Unsupported class file major version 71\n"
+    val capture = FuzzExecutionCountCapture(ByteArrayOutputStream(), ByteArrayOutputStream())
+    capture.errorOutput.write((loss + loss + "Done 303 runs in 1 second(s)\n").toByteArray())
+    capture.close()
+
+    val message = capture.instrumentationLossFailure("fuzz 'codec'")?.message.orEmpty()
+    assertTrue(message.contains("could not instrument 1 class(es) (java.util.regex.Pattern\$BnM)"), message)
+    assertEquals(303L, capture.requireUniquePositive("codec"))
+  }
+
+  @Test
+  fun `a loss on standard output in a concise capture is still seen`() {
+    val message = lossMessage(
+      "WARN: Failed to instrument java/lang/ProcessBuilder::\n",
+      toStandard = true,
+      forwardAll = false,
+    )
+
+    assertTrue(message.orEmpty().contains("(java.lang.ProcessBuilder)"), message)
+  }
+
+  @Test
+  fun `the lost class names stay bounded and the message says so`() {
+    val lines = (1..5).map { "WARN: Failed to instrument a/C$it::\n" }.toTypedArray()
+
+    val capped = lossMessage(*lines, maxLostClassNames = 3).orEmpty()
+    val listed = lossMessage(*lines, maxLostClassNames = 1000).orEmpty()
+
+    assertTrue(capped.contains("could not instrument more than 3 class(es) (a.C1, a.C2, a.C3, and more)"), capped)
+    assertTrue(listed.contains("could not instrument 5 class(es) (a.C1, a.C2, a.C3, a.C4, a.C5)"), listed)
+    val more = lossMessage(*(1..7).map { "WARN: Failed to instrument a/C$it::\n" }.toTypedArray()).orEmpty()
+    assertTrue(more.contains("(a.C1, a.C2, a.C3, a.C4, a.C5, and 2 more)"), more)
+  }
+
+  // Jazzer 0.30.0 on a JDK 27, three lines verbatim from its stderr.
+  private val jazzerLossExcerpt = (
+    "WARN: Failed to instrument java/util/regex/Pattern\$BnM::\n" +
+      "java.lang.IllegalArgumentException: Unsupported class file major version 71\n" +
+      "\tat com.code_intelligence.jazzer.third_party.org.objectweb.asm.ClassReader.<init>(ClassReader.java:200)\n"
+    ).toByteArray()
+
+  private val jazzerLossMessage =
+    "fuzz 'codec': Jazzer could not instrument 1 class(es) (java.util.regex.Pattern\$BnM), " +
+      "so this run fuzzed them blind; Jazzer reported class-file major version(s) 71 (Java 27), " +
+      "newer than it reads. Classes on the fuzz class path get their class-file version from their " +
+      "compilation (hardening.bytecodeRelease for this project's), and the JDK's own classes from " +
+      "the JVM, which is a JDK of hardening.bytecodeRelease when that release is 23 or later and " +
+      "below the toolchain's language version, unless the fuzz task sets its own JVM or the build " +
+      "reads or locks its launcher during configuration."
+
+  private fun unterminatedThenLoss(prefixBytes: Int): ByteArray =
+    ByteArray(prefixBytes) { 'h'.code.toByte() } + jazzerLossExcerpt
+
+  /** Writes [bytes] in the pieces [cuts] (ascending offsets) make of it. */
+  private fun lossMessageOf(
+    bytes: ByteArray,
+    cuts: List<Int> = listOf(),
+    toStandard: Boolean = false,
+    forwardAll: Boolean = true,
+  ): String? {
+    val capture = FuzzExecutionCountCapture(
+      OutputStream.nullOutputStream(),
+      OutputStream.nullOutputStream(),
+      forwardAll = forwardAll,
+    )
+    val output = if (toStandard) capture.standardOutput else capture.errorOutput
+    var start = 0
+    (cuts + bytes.size).forEach { end ->
+      output.write(bytes, start, end - start)
+      start = end
+    }
+    capture.close()
+    return capture.instrumentationLossFailure("fuzz 'codec'")?.message
+  }
+
+  @Test
+  fun `a loss behind unterminated output of any length is seen, whole and split at every offset`() {
+    listOf(4095, 4096, 4097).forEach { prefix ->
+      val bytes = unterminatedThenLoss(prefix)
+      listOf(true, false).forEach { toStandard ->
+        listOf(true, false).forEach { forwardAll ->
+          assertEquals(
+            jazzerLossMessage,
+            lossMessageOf(bytes, toStandard = toStandard, forwardAll = forwardAll),
+            "prefix $prefix, standard output $toStandard, forwarded $forwardAll",
+          )
+        }
+      }
+      (1 until bytes.size).forEach { cut ->
+        assertEquals(jazzerLossMessage, lossMessageOf(bytes, listOf(cut)), "prefix $prefix, cut at $cut")
+      }
+    }
+  }
+
+  @Test
+  fun `a loss behind a megabyte of unterminated output is seen, whole and split`() {
+    val prefix = 1 shl 20
+    val bytes = unterminatedThenLoss(prefix)
+    val aroundTheLoss = (prefix - 8)..(prefix + jazzerLossExcerpt.size)
+    val sampled = (1 until bytes.size step 65_521)
+
+    assertEquals(jazzerLossMessage, lossMessageOf(bytes))
+    assertEquals(jazzerLossMessage, lossMessageOf(bytes, toStandard = true, forwardAll = false))
+    (aroundTheLoss + sampled).filter { it in 1 until bytes.size }.forEach { cut ->
+      assertEquals(jazzerLossMessage, lossMessageOf(bytes, listOf(cut)), "cut at $cut")
+    }
+  }
+
+  @Test
+  fun `a loss marker split across three writes is seen`() {
+    val bytes = unterminatedThenLoss(4096)
+    val firstLine = 4096 until 4096 + jazzerLossExcerpt.indexOf('\n'.code.toByte())
+
+    firstLine.forEach { first ->
+      ((first + 1)..firstLine.last).forEach { second ->
+        assertEquals(jazzerLossMessage, lossMessageOf(bytes, listOf(first, second)), "cuts at $first, $second")
+      }
+    }
+  }
+
+  @Test
+  fun `a loss written a byte at a time behind unterminated output is seen`() {
+    val capture = FuzzExecutionCountCapture(OutputStream.nullOutputStream(), OutputStream.nullOutputStream())
+    unterminatedThenLoss(4096).forEach { capture.errorOutput.write(it.toInt()) }
+    capture.close()
+
+    assertEquals(jazzerLossMessage, capture.instrumentationLossFailure("fuzz 'codec'")?.message)
+  }
+
+  @Test
+  fun `a class name too long to keep still fails the run and counts once`() {
+    val name = "a/" + "N".repeat(100_000)
+    val line = "WARN: Failed to instrument $name::\n"
+
+    val whole = lossMessage(line, line).orEmpty()
+    val split = lossMessage(line.substring(0, 50_000), line.substring(50_000), line).orEmpty()
+
+    listOf(whole, split).forEach { message ->
+      assertTrue(message.contains("Jazzer could not instrument 1 class(es) (a.NNN"), message)
+      assertFalse(message.contains(name.replace('/', '.')), "an unbounded name was kept")
+    }
+  }
+
+  @Test
+  fun `a loss whose class name the stream cut short or left out still fails the run`() {
+    val cutByTheEnd = lossMessage("WARN: Failed to instrument java/util/regex/Pattern")
+    val noName = lossMessage("WARN: Failed to instrument \n")
+    val nothingAfter = lossMessage("WARN: Failed to instrument ")
+
+    assertTrue(cutByTheEnd.orEmpty().contains("(java.util.regex.Pattern)"), cutByTheEnd)
+    assertTrue(noName.orEmpty().contains("Jazzer could not instrument"), noName)
+    assertTrue(nothingAfter.orEmpty().contains("Jazzer could not instrument"), nothingAfter)
+  }
+
+  /**
+   * Jazzer 0.30.0's stderr on a JDK 25 with one class compiled for Java 27, while a second thread
+   * of the target printed "harness " to stderr: its output landed between Jazzer's "WARN: " and
+   * the warning, which Jazzer writes separately.
+   */
+  private val capturedInterleavedWarning: ByteArray =
+    checkNotNull(javaClass.getResourceAsStream("/fuzz/jazzer-0.30.0-interleaved-warning.stderr.bin")) {
+      "missing test resource"
+    }.use { it.readBytes() }
+
+  @Test
+  fun `a captured warning another writer separated from its prefix is seen, whole and at every cut on both streams`() {
+    val expected =
+      "fuzz 'codec': Jazzer could not instrument 1 class(es) (optional.Newer), " +
+        "so this run fuzzed them blind; Jazzer reported class-file major version(s) 71 (Java 27), " +
+        "newer than it reads. Classes on the fuzz class path get their class-file version from their " +
+        "compilation (hardening.bytecodeRelease for this project's), and the JDK's own classes from " +
+        "the JVM, which is a JDK of hardening.bytecodeRelease when that release is 23 or later and " +
+        "below the toolchain's language version, unless the fuzz task sets its own JVM or the build " +
+        "reads or locks its launcher during configuration."
+    assertEquals(256, capturedInterleavedWarning.size)
+
+    listOf(true, false).forEach { toStandard ->
+      assertEquals(expected, lossMessageOf(capturedInterleavedWarning, toStandard = toStandard), "standard output $toStandard")
+      (1 until capturedInterleavedWarning.size).forEach { cut ->
+        assertEquals(
+          expected,
+          lossMessageOf(capturedInterleavedWarning, listOf(cut), toStandard = toStandard),
+          "cut at $cut, standard output $toStandard",
+        )
+      }
+    }
+  }
+
+  @Test
+  fun `every loss body is seen when other output separates it from its prefix, on either stream`() {
+    // Constructed in the shape of the captured bytes above: Jazzer's prefix, another writer's
+    // output, then the body with its class name in one write.
+    listOf(
+      "Failed to instrument java/lang/ProcessBuilder::\n" to "java.lang.ProcessBuilder",
+      "Error retransforming class java.lang.ProcessBuilder:\n" to "java.lang.ProcessBuilder",
+      "Failed to load bytecode of class com.example.X\n" to "com.example.X",
+    ).forEach { (body, name) ->
+      val bytes = ("WARN: harness harness " + body).toByteArray()
+      listOf(true, false).forEach { toStandard ->
+        val whole = lossMessageOf(bytes, toStandard = toStandard).orEmpty()
+        assertTrue(whole.contains("could not instrument 1 class(es) ($name)"), "$body: $whole")
+        (1 until bytes.size).forEach { cut ->
+          assertEquals(whole, lossMessageOf(bytes, listOf(cut), toStandard = toStandard), "$body cut at $cut")
+        }
+      }
+    }
+  }
+
+  @Test
+  fun `a delegate that rewrites the array it is handed does not hide a loss`() {
+    class RewritingOutput : OutputStream() {
+      override fun write(value: Int) {}
+
+      override fun write(bytes: ByteArray, offset: Int, length: Int) {
+        bytes.fill('x'.code.toByte(), offset, offset + length)
+      }
+    }
+
+    listOf(true, false).forEach { toStandard ->
+      val capture = FuzzExecutionCountCapture(RewritingOutput(), RewritingOutput())
+      val output = if (toStandard) capture.standardOutput else capture.errorOutput
+      output.write("WARN: Failed to instrument java/lang/ProcessBuilder::\n".toByteArray())
+      capture.close()
+
+      val message = capture.instrumentationLossFailure("fuzz 'codec'")?.message.orEmpty()
+      assertTrue(message.contains("could not instrument 1 class(es) (java.lang.ProcessBuilder)"), "standard output $toStandard: $message")
+    }
+  }
 }
 
 private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }

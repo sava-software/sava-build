@@ -1,0 +1,2 @@
+harness harness harness harness harness harness WARN: harness harness Failed to instrument optional/Newer::
+harness harness harness harness harness harness harness harness harness java.lang.IllegalArgumentException: Unsupported class file major version 71

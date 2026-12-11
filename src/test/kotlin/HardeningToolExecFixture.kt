@@ -50,7 +50,9 @@ abstract class HardeningToolExecFixture {
     pluginManagement: String = savaBuildPluginManagement,
     projectRepositories: String = "repositories { mavenCentral() }",
     settingsTail: String = "",
+    keepJazzerJvmArgs: Boolean = false,
   ) {
+    val clearJazzerJvmArgs = if (keepJazzerJvmArgs) "" else "jvmArgs = listOf<String>()"
     File(fixtureDir, "settings.gradle.kts").writeText(
       """
         $pluginManagement
@@ -117,14 +119,14 @@ $settingsTail
             mainClass = "com.example.FakeMerge"
             classpath = sourceSets["main"].output
             // the Jazzer pre-authorizations include flags newer than this fixture's JDK
-            jvmArgs = listOf<String>()
+            $clearJazzerJvmArgs
           }
         }
         listOf("fuzzCodec", "fuzzPlain", "fuzzHollow").forEach { name ->
           tasks.named<JavaExec>(name) {
             mainClass = "com.example.FakeFuzz"
             classpath = files(layout.buildDirectory.dir("fuzz-classes"))
-            jvmArgs = listOf<String>()
+            $clearJazzerJvmArgs
           }
         }
 
@@ -347,9 +349,30 @@ $buildTail
             }
             Path staging = Path.of(dirs.get(0));
             Path seeds = Path.of(dirs.get(1));
+            System.out.println("fixture merge executed");
+            System.out.println("fixture merge arguments=" + String.join("|", args));
+            System.out.println("fixture merge java.home=" + System.getProperty("java.home"));
+            System.out.println("fixture merge jvm arguments=" +
+                java.lang.management.ManagementFactory.getRuntimeMXBean().getInputArguments());
+            // both pipes carry bytes, so a separate reader per pipe shows as a second writing thread
+            if (mode.equals("both-streams")) {
+              for (int line = 0; line < 50; line++) {
+                System.err.println("fixture merge stderr " + line);
+                System.out.println("fixture merge stdout " + line);
+              }
+            }
             if (mode.equals("empty")) return;
             Files.write(staging.resolve("1a2b3c"), Files.readAllBytes(seeds.resolve("seedA")));
             Files.writeString(staging.resolve("9f8e7d"), "novel");
+            // Jazzer 0.30.0's lines for a JDK class it cannot read, exit value 0.
+            if (mode.startsWith("uninstrumented")) {
+              if (mode.equals("uninstrumented-after-unterminated")) System.err.print("h".repeat(4096));
+              System.err.print("WARN: ");
+              // another writer's output between Jazzer's prefix and its warning
+              if (mode.equals("uninstrumented-interleaved")) System.err.print("harness ");
+              System.err.println("Failed to instrument java/util/regex/Pattern${'$'}BnM::");
+              System.err.println("java.lang.IllegalArgumentException: Unsupported class file major version 71");
+            }
             if (dirs.size() == 3) {
               try (var localFiles = Files.list(Path.of(dirs.get(2)))) {
                 for (Path local : localFiles.sorted().toList()) {
@@ -383,6 +406,14 @@ $buildTail
               throw new IllegalStateException("writable corpus was not prepared: " + corpus);
             }
             System.out.println("fixture fuzz executed");
+            System.out.println("fixture fuzz arguments=" + String.join("|", args));
+            System.out.println("fixture fuzz java.home=" + System.getProperty("java.home"));
+            System.out.println("fixture fuzz jvm arguments=" +
+                java.lang.management.ManagementFactory.getRuntimeMXBean().getInputArguments());
+            // one line per run, for builds that run several targets
+            System.out.println("fixture fuzz launch target=" + target +
+                " java.home=" + System.getProperty("java.home") + " jvm arguments=" +
+                java.lang.management.ManagementFactory.getRuntimeMXBean().getInputArguments());
             System.err.println("#1\tINITED cov: 1 ft: 1");
             System.err.println("#2\tNEW cov: 2 ft: 2");
             System.err.println("#3\tpulse  cov: 2 ft: 2");
@@ -401,6 +432,16 @@ $buildTail
             }
             if (mode.equals("fail") && target != null && target.endsWith("PlainFuzz")) {
               System.exit(4);
+            }
+            if (mode.startsWith("uninstrumented") && target != null && target.endsWith("PlainFuzz")) {
+              // harness output with no newline ahead of Jazzer's warning
+              if (mode.equals("uninstrumented-after-unterminated")) System.err.print("h".repeat(4096));
+              System.err.print("WARN: ");
+              // another writer's output between Jazzer's prefix and its warning
+              if (mode.equals("uninstrumented-interleaved")) System.err.print("harness ");
+              System.err.println("Failed to instrument java/util/regex/Pattern${'$'}BnM::");
+              System.err.println("java.lang.IllegalArgumentException: Unsupported class file major version 71");
+              if (mode.equals("uninstrumented-crash")) System.exit(77);
             }
             long executions = target != null && target.endsWith("CodecFuzz") ? 101L :
                 target != null && target.endsWith("HollowFuzz") ? 202L : 303L;

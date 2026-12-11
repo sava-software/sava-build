@@ -161,7 +161,10 @@ hardening {
 
 The tool-bytecode releases default to the consuming Java toolchain rather than Sava's
 toolchain; lower `bytecodeRelease` or `mutationBytecodeRelease` only if a bundled tool
-cannot yet read that class-file version. Generated corpus replay and shared-support
+cannot yet read that class-file version. A lowered `bytecodeRelease` of 23 or later is also
+the Java version the fuzz tasks run Jazzer on, unless a fuzz task sets its own `executable`
+or `javaLauncher`, or the build reads or locks that task's `javaLauncher` during
+configuration. Generated corpus replay and shared-support
 sources require Java 17 or newer. Run `./gradlew :hardeningInit`, complete its ownership
 and baseline checklist, then run the template task on exactly one project that applies
 the plugin (for example, `./gradlew :module:hardeningAgentTemplate`, or

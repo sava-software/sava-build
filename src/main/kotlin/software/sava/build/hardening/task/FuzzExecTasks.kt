@@ -15,6 +15,7 @@ import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.api.tasks.UntrackedTask
 import org.gradle.api.tasks.JavaExec
+import org.gradle.jvm.toolchain.JavaLauncher
 import org.gradle.process.CommandLineArgumentProvider
 import org.gradle.process.ExecOperations
 import software.sava.build.hardening.HardeningExecutionLock
@@ -27,6 +28,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
+import java.nio.charset.Charset
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.FileVisitResult
 import java.nio.file.Files
@@ -100,6 +102,15 @@ abstract class FuzzRunTask : JavaExec() {
   private val commandLineProvider = FuzzRunCommandLineProvider(
     targetClass, maxFuzzTimeSeconds, maxLen, localCorpus, seedCorpus
   )
+
+  /**
+   * Not nested: Gradle reads a nested launcher while it builds the task graph, and JavaExec fixes
+   * its launcher on the first read, so the hardening plugin's JDK choice for a lowered
+   * bytecodeRelease, made once the graph is ready, could not land. Both fuzz tasks are
+   * untracked, so the launcher was never an up-to-date input.
+   */
+  @Internal
+  abstract override fun getJavaLauncher(): Property<JavaLauncher>
 
   init {
     // Keep the execution guarantee next to the JavaExec type so future registration
@@ -208,6 +219,7 @@ abstract class FuzzRunTask : JavaExec() {
           evidenceBuildDirectory.get().asFile,
         )
       }
+      refuseUncheckableOutput("fuzz '$target'", commandLineProvider)
       processStartedAtNanos = System.nanoTime()
       super.exec()
       // A consumer may configure this public JavaExec with ignoreExitValue=true.
@@ -226,6 +238,17 @@ abstract class FuzzRunTask : JavaExec() {
       } finally {
         processFinishedAtNanos = System.nanoTime()
       }
+    }
+    // Ahead of the exit value: a class the JVM refuses to load makes Jazzer report a
+    // finding, which is the loss, not a defect in the target.
+    executionCount.instrumentationLossFailure("fuzz '$target'")?.let { loss ->
+      executionFailure?.let(loss::addSuppressed)
+      if (aggregateCampaign) {
+        logger.lifecycle(
+          "$path: failed; raw logs: ${logs.standardOutput}, ${logs.errorOutput}",
+        )
+      }
+      throw loss
     }
     executionFailure?.let { failure ->
       if (aggregateCampaign) {
@@ -330,6 +353,10 @@ abstract class FuzzMinimizeTask : JavaExec() {
     targetClass, maxLen, stagingCorpus, seedCorpus, localCorpus, adoptLocalCorpus
   )
 
+  /** Not nested, for the reason given at [FuzzRunTask.getJavaLauncher]. */
+  @Internal
+  abstract override fun getJavaLauncher(): Property<JavaLauncher>
+
   init {
     // Corpus minimization is an explicit execution request even when its declared
     // inputs are byte-identical to the previous invocation.
@@ -361,7 +388,46 @@ abstract class FuzzMinimizeTask : JavaExec() {
     }
 
     FuzzCorpusPaths.recreateEmptyStaging(paths)
-    super.exec()
+    val configuredStandardOutput: OutputStream? = getStandardOutput()
+    val configuredErrorOutput: OutputStream? = getErrorOutput()
+    val originalStandardOutput = configuredStandardOutput ?: System.out
+    val originalErrorOutput = configuredErrorOutput ?: System.err
+    val capture = FuzzExecutionCountCapture(
+      originalStandardOutput,
+      originalErrorOutput,
+      collectCounts = false,
+      shareOneCapture = configuredStandardOutput != null &&
+        configuredStandardOutput === configuredErrorOutput,
+      closeStandardDelegate = configuredStandardOutput != null,
+      closeErrorDelegate = configuredErrorOutput != null,
+    )
+    standardOutput = capture.standardOutput
+    errorOutput = capture.errorOutput
+    var mergeFailure: Throwable? = null
+    try {
+      refuseUncheckableOutput("fuzz '$target' minimize", commandLineProvider)
+      super.exec()
+    } catch (failure: Throwable) {
+      mergeFailure = failure
+    } finally {
+      standardOutput = originalStandardOutput
+      errorOutput = originalErrorOutput
+      try {
+        capture.close()
+      } catch (closeFailure: Throwable) {
+        mergeFailure = retainPrimaryFailure(mergeFailure, closeFailure)
+      }
+    }
+    // A merge that loses classes still exits 0, and it can drop the seeds whose coverage
+    // it no longer sees; ahead of the exit value for the same reason as the fuzz run.
+    capture.instrumentationLossFailure(
+      "fuzz '$target' minimize",
+      " The seed corpus at $corpus was not changed; staging output: ${paths.staging}.",
+    )?.let { loss ->
+      mergeFailure?.let(loss::addSuppressed)
+      throw loss
+    }
+    mergeFailure?.let { throw it }
     // Never let JavaExec's mutable ignoreExitValue setting turn a failed merge into
     // permission to commit its partial staging directory into the source tree.
     executionResult.get().assertNormalExitValue()
@@ -403,29 +469,51 @@ internal class FuzzExecutionCountCapture(
   forwardStandard: Boolean = forwardAll,
   forwardError: Boolean = forwardAll,
   conciseProgress: (String) -> Unit = {},
+  maxLostClassNames: Int = MAX_LOST_CLASS_NAMES,
+  collectCounts: Boolean = true,
+  shareOneCapture: Boolean = false,
+  closeStandardDelegate: Boolean = false,
+  closeErrorDelegate: Boolean = false,
 ) {
   private val observations = FuzzExecutionCountObservations()
+  private val observe: (String) -> Unit = if (collectCounts) observations::observe else { _ -> }
+  private val instrumentationLoss = FuzzInstrumentationLoss(maxLostClassNames)
   private val standardCapture = FuzzLineCaptureOutputStream(
     standardDelegate,
     retainedStandardOutput,
     forwardStandard,
-    observations::observe,
+    observe,
     conciseProgress,
+    FuzzInstrumentationLossScanner(instrumentationLoss),
+    closeStandardDelegate,
   )
   private val errorCapture = FuzzLineCaptureOutputStream(
     errorDelegate,
     retainedErrorOutput,
     forwardError,
-    observations::observe,
+    observe,
     conciseProgress,
+    FuzzInstrumentationLossScanner(instrumentationLoss),
+    closeErrorDelegate,
   )
 
+  init {
+    require(!shareOneCapture || standardDelegate === errorDelegate) {
+      "one capture stands in for one delegate only"
+    }
+  }
+
+  // Gradle reads both of the child's streams through one pipe and one thread when it is given
+  // one object for both, as it was when a minimize consumer set one stream for both.
+  private val captures =
+    if (shareOneCapture) listOf(standardCapture) else listOf(standardCapture, errorCapture)
+
   val standardOutput: OutputStream = standardCapture
-  val errorOutput: OutputStream = errorCapture
+  val errorOutput: OutputStream = captures.last()
 
   fun close() {
     var failure: Throwable? = null
-    listOf(standardCapture, errorCapture).forEach { capture ->
+    captures.forEach { capture ->
       try {
         capture.finishAndCloseRetained()
       } catch (next: Throwable) {
@@ -436,6 +524,190 @@ internal class FuzzExecutionCountCapture(
   }
 
   fun requireUniquePositive(target: String): Long = observations.requireUniquePositive(target)
+
+  fun instrumentationLossFailure(subject: String, suffix: String = ""): GradleException? =
+    instrumentationLoss.failure(subject, suffix)
+}
+
+private const val MAX_LOST_CLASS_NAMES = 1000
+private const val MAX_LOST_CLASS_NAME_BYTES = 1024
+
+/**
+ * Jazzer logs a class it cannot instrument and runs it anyway, exiting 0, so such a run
+ * fuzzes that class blind (Jazzer 0.30.0 on Java 27 class files: ASM reads up to major 70).
+ * A loss counts from its marker alone; the class names and class-file versions only explain it.
+ */
+private class FuzzInstrumentationLoss(private val maxNames: Int) {
+  private var detected = false
+  private var unnamed = false
+  private val names = LinkedHashSet<String>()
+  private var namesOverflowed = false
+  private val majors = sortedSetOf<Int>()
+
+  @Synchronized
+  fun detect() {
+    detected = true
+  }
+
+  @Synchronized
+  fun name(name: String) {
+    if (name.isEmpty()) {
+      unnamed = true
+    } else if (name !in names) {
+      if (names.size < maxNames) names += name else namesOverflowed = true
+    }
+  }
+
+  @Synchronized
+  fun major(major: Int) {
+    if (major in CLASS_FILE_MAJORS) majors += major
+  }
+
+  @Synchronized
+  fun failure(subject: String, suffix: String): GradleException? {
+    if (!detected) return null
+    val count = when {
+      namesOverflowed -> "more than ${names.size}"
+      unnamed -> "at least ${maxOf(names.size, 1)}"
+      else -> names.size.toString()
+    }
+    val shown = names.take(SHOWN_NAMES)
+    val rest = when {
+      namesOverflowed -> ", and more"
+      names.size > shown.size -> ", and ${names.size - shown.size} more"
+      else -> ""
+    }
+    val unnamedNote = if (unnamed) {
+      if (names.isEmpty()) "name not printed" else ", and one whose name was not printed"
+    } else {
+      ""
+    }
+    val versions = if (majors.isEmpty()) {
+      "Jazzer printed no class-file version for them (see the raw log)"
+    } else {
+      "Jazzer reported class-file major version(s) ${majors.joinToString(", ")} " +
+        "(Java ${majors.joinToString(", ") { (it - 44).toString() }}), newer than it reads"
+    }
+    return GradleException(
+      "$subject: Jazzer could not instrument $count class(es) " +
+        "(${shown.joinToString(", ")}$rest$unnamedNote), so this run fuzzed them blind; $versions. " +
+        "Classes on the fuzz class path get their class-file version from their compilation " +
+        "(hardening.bytecodeRelease for this project's), and the JDK's own classes from the JVM, " +
+        "which is a JDK of hardening.bytecodeRelease when that release is 23 or later and below " +
+        "the toolchain's language version, unless the fuzz task sets its own JVM or the build " +
+        "reads or locks its launcher during configuration.$suffix",
+    )
+  }
+
+  private companion object {
+    const val SHOWN_NAMES = 5
+    val CLASS_FILE_MAJORS = 45..0xFFFF
+  }
+}
+
+private val LOSS_WARNING_BODIES = listOf(
+  "Failed to instrument ",
+  "Error retransforming class ",
+  "Failed to load bytecode of class ",
+)
+
+/**
+ * Finds Jazzer's loss markers in one child stream's raw bytes, so neither the line parser's
+ * bound nor a write boundary can hide one. It keeps a match position per marker and at most
+ * one bounded name or version in progress, whatever the stream's size or line lengths.
+ * The markers leave out Jazzer's "WARN: " prefix: Jazzer 0.30.0 prints the prefix and the warning
+ * in separate writes, so a target's own output can land between them, while each warning body
+ * arrives with its class name in one write.
+ */
+private class FuzzInstrumentationLossScanner(private val loss: FuzzInstrumentationLoss) {
+  private val matched = IntArray(MARKERS.size)
+  private var capturing: Marker.Kind? = null
+  private val captured = ByteArray(MAX_LOST_CLASS_NAME_BYTES)
+  private var capturedLength = 0
+  private var capturedCut = false
+
+  fun accept(bytes: ByteArray, offset: Int, length: Int) {
+    for (index in offset until offset + length) accept(bytes[index])
+  }
+
+  fun accept(value: Byte) {
+    capturing?.let { kind -> capture(kind, value) }
+    MARKERS.forEachIndexed { index, marker ->
+      val next = marker.advance(matched[index], value)
+      if (next == marker.bytes.size) {
+        matched[index] = marker.restart
+        endCapture()
+        if (marker.kind == Marker.Kind.NAME) loss.detect()
+        capturing = marker.kind
+      } else {
+        matched[index] = next
+      }
+    }
+  }
+
+  fun finish() {
+    endCapture()
+  }
+
+  private fun capture(kind: Marker.Kind, value: Byte) {
+    val ends = when (kind) {
+      Marker.Kind.NAME -> value.toInt().toChar() in NAME_TERMINATORS
+      Marker.Kind.MAJOR -> value !in '0'.code.toByte()..'9'.code.toByte()
+    }
+    if (ends) {
+      endCapture()
+    } else if (capturedLength < captured.size) {
+      captured[capturedLength++] = value
+    } else {
+      capturedCut = true
+    }
+  }
+
+  private fun endCapture() {
+    when (capturing ?: return) {
+      Marker.Kind.NAME -> {
+        val raw = String(captured, 0, capturedLength, Charsets.UTF_8)
+        val name = raw.trimEnd(':').replace('/', '.').ifEmpty { raw }
+        loss.name(if (capturedCut) "$name..." else name)
+      }
+      Marker.Kind.MAJOR -> if (!capturedCut && capturedLength in 1..9) {
+        loss.major(String(captured, 0, capturedLength, Charsets.US_ASCII).toInt())
+      }
+    }
+    capturing = null
+    capturedLength = 0
+    capturedCut = false
+  }
+
+  private class Marker(text: String, val kind: Kind) {
+    enum class Kind { NAME, MAJOR }
+
+    val bytes = text.toByteArray(Charsets.US_ASCII)
+    private val fallback = IntArray(bytes.size)
+
+    init {
+      var length = 0
+      for (index in 1 until bytes.size) {
+        while (length > 0 && bytes[index] != bytes[length]) length = fallback[length - 1]
+        if (bytes[index] == bytes[length]) length++
+        fallback[index] = length
+      }
+    }
+
+    val restart: Int = fallback.last()
+
+    fun advance(matched: Int, value: Byte): Int {
+      var length = matched
+      while (length > 0 && bytes[length] != value) length = fallback[length - 1]
+      return if (bytes[length] == value) length + 1 else 0
+    }
+  }
+
+  private companion object {
+    val MARKERS = LOSS_WARNING_BODIES.map { Marker(it, Marker.Kind.NAME) } +
+      Marker("Unsupported class file major version ", Marker.Kind.MAJOR)
+    const val NAME_TERMINATORS = " \t\n\u000B\u000C\r"
+  }
 }
 
 private class FuzzExecutionCountObservations {
@@ -489,19 +761,24 @@ private class FuzzLineCaptureOutputStream(
   private val forwardAll: Boolean,
   private val observe: (String) -> Unit,
   private val conciseProgress: (String) -> Unit,
+  private val lossScanner: FuzzInstrumentationLossScanner,
+  private val closeDelegate: Boolean = false,
 ) : OutputStream() {
   private val line = ByteArrayOutputStream()
   private var overflow = false
   private var retainedFailed = false
   private var delegateFailed = false
+  private var scanFailed = false
   private var processingFailed = false
   private var inputFinished = false
   private var retainedClosed = false
   private var delegateFlushed = false
+  private var delegateClosed = false
   private var failure: Throwable? = null
 
   @Synchronized
   override fun write(value: Int) {
+    scan { lossScanner.accept(value.toByte()) }
     writeRetained { it.write(value) }
     writeDelegate { it.write(value) }
     process { accept(value) }
@@ -510,6 +787,8 @@ private class FuzzLineCaptureOutputStream(
   @Synchronized
   override fun write(bytes: ByteArray, offset: Int, length: Int) {
     checkRange(bytes.size, offset, length)
+    // ahead of the sinks: a consumer's stream may rewrite the array it is handed
+    scan { lossScanner.accept(bytes, offset, length) }
     writeRetained { it.write(bytes, offset, length) }
     writeDelegate { it.write(bytes, offset, length) }
     process {
@@ -534,6 +813,13 @@ private class FuzzLineCaptureOutputStream(
     // failure. It may safely finish parsing there, but retained evidence must remain
     // open until the task thread gathers every failure and performs the final close.
     finishInputWithoutThrowing()
+    // Gradle closed a stream it was given when the child's output ended, and logged a failure to
+    // close it without failing the task; a minimize consumer's stream was given to Gradle
+    // directly before this capture stood in for it.
+    if (closeDelegate && !delegateClosed) {
+      delegateClosed = true
+      delegate.close()
+    }
   }
 
   @Synchronized
@@ -547,7 +833,7 @@ private class FuzzLineCaptureOutputStream(
         remember(next)
       }
     }
-    if (!delegateFlushed && forwardAll) {
+    if (!delegateFlushed && forwardAll && !delegateClosed) {
       delegateFlushed = true
       try {
         // The delegate belongs to JavaExec's caller. The pre-retention wrapper never
@@ -564,6 +850,7 @@ private class FuzzLineCaptureOutputStream(
 
   private fun finishInputWithoutThrowing() {
     if (inputFinished) return
+    scan { lossScanner.finish() }
     try {
       flushBufferedLine()
     } catch (next: Throwable) {
@@ -590,6 +877,16 @@ private class FuzzLineCaptureOutputStream(
       write(delegate)
     } catch (next: Throwable) {
       delegateFailed = true
+      remember(next)
+    }
+  }
+
+  private inline fun scan(block: () -> Unit) {
+    if (scanFailed || inputFinished) return
+    try {
+      block()
+    } catch (next: Throwable) {
+      scanFailed = true
       remember(next)
     }
   }
@@ -1355,6 +1652,164 @@ private class FuzzMinimizeCommandLineProvider(
         },
       )
     )
+  }
+}
+
+/**
+ * Asks each consumer provider once, where Gradle would have asked it, and leaves its values in
+ * its place: Gradle would otherwise ask again, and a provider may answer differently, so the
+ * values checked would not be the ones Jazzer gets.
+ */
+private fun MutableList<CommandLineArgumentProvider>.freezeExcept(own: CommandLineArgumentProvider?): List<String> {
+  val values = mutableListOf<String>()
+  replaceAll { provider ->
+    if (provider === own) {
+      provider
+    } else {
+      val given = provider.asArguments().toList()
+      values += given
+      CommandLineArgumentProvider { given }
+    }
+  }
+  return values
+}
+
+private fun JavaExec.refuseUncheckableOutput(subject: String, own: CommandLineArgumentProvider) {
+  // Gradle asks the JVM-argument providers ahead of the program-argument ones.
+  val jvmOptions = jvmArguments.orNull.orEmpty() + jvmArgumentProviders.freezeExcept(null)
+  refuseUncheckableLibFuzzerArguments(subject, args.orEmpty() + argumentProviders.freezeExcept(own))
+  val settings = buildList {
+    STDERR_ENCODING_PROPERTIES.forEach { name ->
+      systemProperties[name]?.let { add("systemProperty(\"$name\")" to it.toString()) }
+    }
+    jvmOptions.forEach { option ->
+      refuseUnreadJvmOptionsFile(subject, option, "the JVM argument $option")
+      stderrEncodingOf(option)?.let { add("the JVM argument $option" to it) }
+    }
+    JVM_OPTION_VARIABLES.forEach { variable ->
+      environment[variable]?.toString()?.let(::jvmOptionWords)?.forEach { option ->
+        refuseUnreadJvmOptionsFile(subject, option, "$option in $variable")
+        stderrEncodingOf(option)?.let { add("$option in $variable" to it) }
+      }
+    }
+  }
+  refuseUncheckableStderrEncoding(subject, settings)
+}
+
+/** The property the JVM reads, and the older one it falls back to when that is not set. */
+private val STDERR_ENCODING_PROPERTIES = listOf(STDERR_ENCODING, "sun.stderr.encoding")
+
+private val JVM_OPTION_VARIABLES = listOf("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS")
+
+private fun stderrEncodingOf(option: String): String? =
+  STDERR_ENCODING_PROPERTIES.map { "-D$it=" }.firstOrNull(option::startsWith)?.let(option::removePrefix)
+
+private fun refuseUnreadJvmOptionsFile(subject: String, option: String, setting: String) {
+  if (option.startsWith("@") || option.startsWith("-XX:VMOptionsFile=")) {
+    throw GradleException(
+      "$subject: refusing $setting: the JVM options in that file are not read here, and a stderr " +
+        "encoding set there could keep the run from being checked for classes Jazzer did not " +
+        "instrument. Give the task its JVM options directly.",
+    )
+  }
+}
+
+/** Splits as the JVM does for its option variables: on whitespace outside quotes, dropping the quotes. */
+internal fun jvmOptionWords(text: String): List<String> {
+  val words = mutableListOf<String>()
+  val word = StringBuilder()
+  var quote: Char? = null
+  var open = false
+  for (character in text) {
+    when {
+      quote != null -> if (character == quote) quote = null else word.append(character)
+      character == '"' || character == '\'' -> {
+        quote = character
+        open = true
+      }
+      character.isWhitespace() -> if (open) {
+        words += word.toString()
+        word.clear()
+        open = false
+      }
+      else -> {
+        word.append(character)
+        open = true
+      }
+    }
+  }
+  if (open) words += word.toString()
+  return words
+}
+
+private class UncheckableLibFuzzerFlag(
+  val name: String,
+  val allows: (Long) -> Boolean,
+  val reason: String,
+)
+
+/**
+ * Flags that take Jazzer's output away from the task's streams, where the loss markers are
+ * looked for. Every occurrence is checked, not the one libFuzzer ends up using: which one that
+ * is depends on its own parsing. Only a plain decimal value known to keep the output is let
+ * through.
+ */
+private val UNCHECKABLE_LIBFUZZER_FLAGS = listOf(
+  UncheckableLibFuzzerFlag(
+    "close_fd_mask",
+    { value -> value <= Int.MAX_VALUE && value and 2L == 0L },
+    "its stderr bit points Jazzer's standard error at the null device",
+  ),
+  UncheckableLibFuzzerFlag(
+    "fork",
+    { value -> value == 0L },
+    "it runs the inputs in child processes whose output does not reach the task",
+  ),
+  UncheckableLibFuzzerFlag(
+    "jobs",
+    { value -> value == 0L },
+    "libFuzzer writes each job's output to a fuzz-N.log file instead of the task's streams",
+  ),
+)
+
+internal fun refuseUncheckableLibFuzzerArguments(subject: String, arguments: List<String>) {
+  UNCHECKABLE_LIBFUZZER_FLAGS.forEach { flag ->
+    arguments.filter { it.startsWith("-${flag.name}=") }.forEach { argument ->
+      val value = argument.substringAfter('=')
+        .takeIf { it.isNotEmpty() && it.all { digit -> digit in '0'..'9' } }
+        ?.toLongOrNull()
+      if (value == null || !flag.allows(value)) {
+        val reason = if (value == null) "its value is not a plain decimal number, which libFuzzer " +
+          "may read as one that takes Jazzer's output away from the task" else flag.reason
+        throw GradleException(
+          "$subject: refusing the libFuzzer argument $argument: $reason, so the run " +
+            "could not be checked for classes Jazzer did not instrument. Remove it from the " +
+            "task's arguments.",
+        )
+      }
+    }
+  }
+}
+
+private const val STDERR_ENCODING = "stderr.encoding"
+
+internal fun refuseUncheckableStderrEncoding(subject: String, settings: List<Pair<String, String>>) {
+  settings.forEach { (setting, value) ->
+    val charset = try {
+      Charset.forName(value)
+    } catch (_: IllegalArgumentException) {
+      return@forEach
+    }
+    val readable = charset.canEncode() && LOSS_WARNING_BODIES.all { body ->
+      body.toByteArray(charset).contentEquals(body.toByteArray(Charsets.US_ASCII))
+    }
+    if (!readable) {
+      throw GradleException(
+        "$subject: refusing $STDERR_ENCODING=$value, set by $setting: Jazzer's warnings in that " +
+          "encoding are not the bytes the check reads, so the run could not be checked for classes " +
+          "Jazzer did not instrument. Remove the setting from the task.",
+      )
+    }
   }
 }
 

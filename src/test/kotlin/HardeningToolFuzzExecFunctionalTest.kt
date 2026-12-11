@@ -2,6 +2,7 @@ import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import software.sava.build.hardening.PitestEvidence
 import java.io.File
@@ -421,6 +422,969 @@ class HardeningToolFuzzExecFunctionalTest : HardeningToolExecFixture() {
     assertFalse(corpus.resolve("seedB").exists(), "redundant seed not removed")
     assertTrue(result.output.contains("corpus minimized 2 -> 2 file(s)"), result.output)
     assertTrue(result.output.contains("1 newly adopted, 1 redundant removed"), result.output)
+    assertTrue(result.output.contains("fixture merge executed"), result.output)
+  }
+
+  private val lossMessage =
+    "Jazzer could not instrument 1 class(es) (java.util.regex.Pattern\$BnM), so this run fuzzed them blind"
+
+  private fun writeLossFixture(fuzzMode: String) {
+    writeFixture()
+    writeSeedCorpus()
+    File(fixtureDir, "corpus/hollow").apply { mkdirs() }.resolve("seed").writeText("hollow")
+    File(fixtureDir, "fake-fuzz-mode.txt").writeText("$fuzzMode\n")
+  }
+
+  @Test
+  fun `a class Jazzer could not instrument fails fuzzAll and a standalone run without a receipt`() {
+    writeLossFixture("uninstrumented")
+
+    val failed = runner("fuzzAll", "-PmaxFuzzTime=1").buildAndFail()
+
+    assertTrue(failed.output.contains("fuzz 'plain': $lossMessage"), failed.output)
+    assertTrue(failed.output.contains("failed; raw logs:"), failed.output)
+    assertFalse(
+      File(fixtureDir, ".pitest-history/local-fuzz.tsv").exists(),
+      "a run that fuzzed a class blind earned a fuzzAll receipt",
+    )
+    val running = File(fixtureDir, ".pitest-history/local-fuzz.running").readText()
+    assertTrue(
+      running.startsWith("refused\tfuzzPlain failed: fuzz 'plain': $lossMessage") &&
+        running.contains("or locks its launcher during configuration.") &&
+        running.count { it == '\n' } == 1,
+      running,
+    )
+
+    val standalone = runner("fuzzPlain", "-PmaxFuzzTime=1").buildAndFail()
+    assertTrue(standalone.output.contains("fixture fuzz executed"), standalone.output)
+    assertTrue(standalone.output.contains("fuzz 'plain': $lossMessage"), standalone.output)
+  }
+
+  @Test
+  fun `an instrumentation loss outranks the exit value it causes`() {
+    writeLossFixture("uninstrumented-crash")
+
+    val failed = runner("fuzzAll", "-PmaxFuzzTime=1").buildAndFail()
+
+    assertTrue(failed.output.contains("> fuzz 'plain': $lossMessage"), failed.output)
+    val running = File(fixtureDir, ".pitest-history/local-fuzz.running").readText()
+    assertTrue(
+      running.startsWith("refused\tfuzzPlain failed: fuzz 'plain': $lossMessage") &&
+        !running.contains("non-zero exit value 77"),
+      running,
+    )
+  }
+
+  @Test
+  fun `minimize refuses a merge that lost a class and leaves the corpus untouched`() {
+    writeFixture()
+    writeSeedCorpus()
+    File(fixtureDir, "fake-merge-mode.txt").writeText("uninstrumented\n")
+    val corpus = File(fixtureDir, "corpus/codec")
+
+    val failed = runner("fuzzCodecMinimize").buildAndFail()
+
+    assertTrue(failed.output.contains("fuzz 'codec' minimize: $lossMessage"), failed.output)
+    assertTrue(failed.output.contains("The seed corpus at "), failed.output)
+    assertTrue(
+      Regex("was not changed; staging output: \\S*build/fuzz/codec-minimized\\.")
+        .containsMatchIn(failed.output),
+      failed.output,
+    )
+    assertEquals(setOf("seedA", "seedB"), corpus.list().orEmpty().toSet())
+    assertEquals("alpha", corpus.resolve("seedA").readText())
+    assertEquals("beta-longer", corpus.resolve("seedB").readText())
+  }
+
+  private val onlyTheTestJdk = arrayOf(
+    "-Dorg.gradle.java.installations.auto-detect=false",
+    "-Dorg.gradle.java.installations.auto-download=false",
+    "-Dorg.gradle.java.installations.paths=${System.getProperty("java.home")}",
+  )
+
+  @Test
+  fun `fuzz tasks run Jazzer on the toolchain JDK when bytecodeRelease is not lowered`() {
+    writeFixture()
+    writeSeedCorpus()
+
+    val result = runner("fuzzPlain", "-PmaxFuzzTime=1", *onlyTheTestJdk).build()
+    val minimize = runner("fuzzCodecMinimize", *onlyTheTestJdk).build()
+
+    assertEquals(testJavaHome, launchedJavaHome(result.output, "fuzz"), result.output)
+    assertEquals(testJavaHome, launchedJavaHome(minimize.output, "merge"), minimize.output)
+  }
+
+  @Test
+  fun `a bytecodeRelease provider without a value leaves the fuzz tasks on the toolchain JDK`() {
+    writeFixture(
+      buildTail = """
+        hardening { bytecodeRelease.set(providers.gradleProperty("absentFuzzRelease").map { it.toInt() }) }
+      """.trimIndent(),
+    )
+    writeSeedCorpus()
+
+    val result = runner("fuzzPlain", "-PmaxFuzzTime=1", *onlyTheTestJdk).build()
+    val minimize = runner("fuzzCodecMinimize", *onlyTheTestJdk).build()
+
+    assertEquals(testJavaHome, launchedJavaHome(result.output, "fuzz"), result.output)
+    assertEquals(testJavaHome, launchedJavaHome(minimize.output, "merge"), minimize.output)
+  }
+
+  @Test
+  fun `with bytecodeRelease unchanged a launcher provider changed once the graph is ready does not move the JVM`() {
+    val feature = Runtime.version().feature()
+    writeFixture(
+      buildTail = """
+        val chosen = objects.property(JavaLauncher::class.java)
+          .convention(javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of($feature) })
+        listOf("fuzzPlain", "fuzzCodecMinimize").forEach { name ->
+          tasks.named<JavaExec>(name) { javaLauncher.set(chosen) }
+        }
+        gradle.taskGraph.whenReady {
+          chosen.set(javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(${feature + 40}) })
+        }
+      """.trimIndent(),
+    )
+    writeSeedCorpus()
+
+    val result = runner("fuzzPlain", "-PmaxFuzzTime=1", *onlyTheTestJdk).build()
+    val minimize = runner("fuzzCodecMinimize", *onlyTheTestJdk).build()
+
+    assertEquals(testJavaHome, launchedJavaHome(result.output, "fuzz"), result.output)
+    assertEquals(testJavaHome, launchedJavaHome(minimize.output, "merge"), minimize.output)
+  }
+
+  @Test
+  fun `fuzz tasks ask for a JDK of a lowered bytecodeRelease and the toolchain's vendor`() {
+    val feature = Runtime.version().feature()
+    val lowered = feature - 1
+    val vendor = System.getProperty("java.vendor")
+    writeFixture(
+      buildTail = """
+        java.toolchain {
+          languageVersion = JavaLanguageVersion.of($feature)
+          vendor = JvmVendorSpec.matching("$vendor")
+        }
+        hardening { bytecodeRelease = $lowered }
+      """.trimIndent(),
+    )
+    writeSeedCorpus()
+
+    val run = runner("fuzzPlain", "-PmaxFuzzTime=1", *onlyTheTestJdk).buildAndFail()
+    val minimize = runner("fuzzCodecMinimize", *onlyTheTestJdk).buildAndFail()
+
+    listOf(run, minimize).forEach { failed ->
+      assertTrue(
+        failed.output.contains("{languageVersion=$lowered, vendor=vendor matching('$vendor'),"),
+        failed.output,
+      )
+      assertFalse(failed.output.contains("fixture fuzz executed"), failed.output)
+      assertFalse(failed.output.contains("fixture merge executed"), failed.output)
+    }
+    val corpus = File(fixtureDir, "corpus/codec")
+    assertEquals(setOf("seedA", "seedB"), corpus.list().orEmpty().toSet())
+  }
+
+  private val testJavaHome: String = File(System.getProperty("java.home")).canonicalPath
+  private val testJava: String = File(System.getProperty("java.home"), "bin/java").absolutePath
+
+  private fun launchedJavaHome(output: String, fake: String): String? =
+    Regex("fixture $fake java\\.home=(.+)").find(output)?.groupValues?.get(1)
+      ?.let { File(it.trim()).canonicalPath }
+
+  /** The launched JVM's input arguments, without the -D options Gradle adds to a JavaExec. */
+  private fun launchedJvmArguments(output: String, fake: String): List<String>? {
+    val prefix = "fixture $fake jvm arguments="
+    val line = output.lineSequence().firstOrNull { it.startsWith(prefix) } ?: return null
+    return line.removePrefix(prefix).removeSurrounding("[", "]").split(", ")
+      .filter { it.isNotEmpty() && (!it.startsWith("-D") || it.startsWith("-Dfixture.")) }
+  }
+
+  @Test
+  fun `a class lost behind unterminated harness output fails fuzzAll and a standalone run`() {
+    writeLossFixture("uninstrumented-after-unterminated")
+
+    val failed = runner("fuzzAll", "-PmaxFuzzTime=1").buildAndFail()
+    val standalone = runner("fuzzPlain", "-PmaxFuzzTime=1").buildAndFail()
+
+    assertTrue(failed.output.contains("fuzz 'plain': $lossMessage"), failed.output)
+    assertFalse(
+      File(fixtureDir, ".pitest-history/local-fuzz.tsv").exists(),
+      "a run that fuzzed a class blind earned a fuzzAll receipt",
+    )
+    val running = File(fixtureDir, ".pitest-history/local-fuzz.running").readText()
+    assertTrue(running.startsWith("refused\tfuzzPlain failed: fuzz 'plain': $lossMessage"), running)
+    assertTrue(standalone.output.contains("fixture fuzz executed"), standalone.output)
+    assertTrue(standalone.output.contains("fuzz 'plain': $lossMessage"), standalone.output)
+  }
+
+  @Test
+  fun `a class lost behind unterminated harness output fails minimize and leaves the corpus as it was`() {
+    writeFixture()
+    writeSeedCorpus()
+    File(fixtureDir, "fake-merge-mode.txt").writeText("uninstrumented-after-unterminated\n")
+    val corpus = File(fixtureDir, "corpus/codec")
+    fun corpusBytes() = corpus.listFiles().orEmpty().associate { it.name to it.readBytes().toList() }
+    val corpusBefore = corpusBytes()
+
+    val minimize = runner("fuzzCodecMinimize").buildAndFail()
+
+    assertTrue(minimize.output.contains("fixture merge executed"), minimize.output)
+    assertTrue(minimize.output.contains("fuzz 'codec' minimize: $lossMessage"), minimize.output)
+    assertEquals(corpusBefore, corpusBytes())
+  }
+
+  @Test
+  fun `a warning another writer separated from its prefix fails fuzzAll and a standalone run`() {
+    writeLossFixture("uninstrumented-interleaved")
+
+    val failed = runner("fuzzAll", "-PmaxFuzzTime=1").buildAndFail()
+    val standalone = runner("fuzzPlain", "-PmaxFuzzTime=1").buildAndFail()
+
+    assertTrue(failed.output.contains("fuzz 'plain': $lossMessage"), failed.output)
+    assertFalse(
+      File(fixtureDir, ".pitest-history/local-fuzz.tsv").exists(),
+      "a run that fuzzed a class blind earned a fuzzAll receipt",
+    )
+    val running = File(fixtureDir, ".pitest-history/local-fuzz.running").readText()
+    assertTrue(running.startsWith("refused\tfuzzPlain failed: fuzz 'plain': $lossMessage"), running)
+    assertTrue(standalone.output.contains("fixture fuzz executed"), standalone.output)
+    assertTrue(standalone.output.contains("fuzz 'plain': $lossMessage"), standalone.output)
+  }
+
+  @Test
+  fun `a warning another writer separated from its prefix fails minimize and leaves the corpus as it was`() {
+    writeFixture()
+    writeSeedCorpus()
+    File(fixtureDir, "fake-merge-mode.txt").writeText("uninstrumented-interleaved\n")
+    val corpus = File(fixtureDir, "corpus/codec")
+    fun corpusBytes() = corpus.listFiles().orEmpty().associate { it.name to it.readBytes().toList() }
+    val corpusBefore = corpusBytes()
+
+    val minimize = runner("fuzzCodecMinimize").buildAndFail()
+
+    assertTrue(minimize.output.contains("fixture merge executed"), minimize.output)
+    assertTrue(minimize.output.contains("fuzz 'codec' minimize: $lossMessage"), minimize.output)
+    assertEquals(corpusBefore, corpusBytes())
+  }
+
+  private val libFuzzerArgumentRoutes = """
+    class ExtraArguments(private val values: List<String>) : org.gradle.process.CommandLineArgumentProvider {
+      override fun asArguments(): Iterable<String> = values
+    }
+    val viaArgs = providers.gradleProperty("viaArgs").orNull?.split(",")
+    val viaProvider = providers.gradleProperty("viaProvider").orNull?.split(",")
+    listOf("fuzzPlain", "fuzzCodecMinimize").forEach { name ->
+      tasks.named<JavaExec>(name) {
+        viaArgs?.let { args(it) }
+        viaProvider?.let { argumentProviders.add(ExtraArguments(it)) }
+      }
+    }
+  """.trimIndent()
+
+  private val fuzzTasksAndSubjects = listOf("fuzzPlain" to "fuzz 'plain'", "fuzzCodecMinimize" to "fuzz 'codec' minimize")
+
+  private fun libFuzzerArgumentBuild(task: String, vararg properties: String): Array<String> =
+    if (task == "fuzzPlain") arrayOf(task, "-PmaxFuzzTime=1", *properties) else arrayOf(task, *properties)
+
+  private fun assertLibFuzzerArgumentRefused(argument: String, reason: String) {
+    writeFixture(buildTail = libFuzzerArgumentRoutes)
+    writeSeedCorpus()
+    val corpus = File(fixtureDir, "corpus/codec")
+    listOf("viaArgs", "viaProvider").forEach { route ->
+      fuzzTasksAndSubjects.forEach { (task, subject) ->
+        val failed = runner(*libFuzzerArgumentBuild(task, "-P$route=$argument")).buildAndFail()
+
+        assertTrue(
+          failed.output.contains(
+            "$subject: refusing the libFuzzer argument $argument: $reason, so the run could not " +
+              "be checked for classes Jazzer did not instrument."
+          ),
+          "$task $route: ${failed.output}",
+        )
+        assertFalse(
+          failed.output.contains("fixture fuzz executed") || failed.output.contains("fixture merge executed"),
+          "$task $route: Jazzer started: ${failed.output}",
+        )
+      }
+    }
+    assertEquals(setOf("seedA", "seedB"), corpus.list().orEmpty().toSet())
+  }
+
+  private fun assertLibFuzzerArgumentRuns(argument: String) {
+    writeFixture(buildTail = libFuzzerArgumentRoutes)
+    listOf("viaArgs", "viaProvider").forEach { route ->
+      listOf("fuzzPlain" to "fixture fuzz executed", "fuzzCodecMinimize" to "fixture merge executed")
+        .forEach { (task, executed) ->
+          writeSeedCorpus()
+          val result = runner(*libFuzzerArgumentBuild(task, "-P$route=$argument")).build()
+          assertTrue(result.output.contains(executed), "$task $route: ${result.output}")
+        }
+    }
+  }
+
+  private val stderrToNullDevice = "its stderr bit points Jazzer's standard error at the null device"
+
+  @Test
+  fun `-close_fd_mask=2 through args or an argument provider is refused before Jazzer starts`() {
+    assertLibFuzzerArgumentRefused("-close_fd_mask=2", stderrToNullDevice)
+  }
+
+  @Test
+  fun `-close_fd_mask=3 through args or an argument provider is refused before Jazzer starts`() {
+    assertLibFuzzerArgumentRefused("-close_fd_mask=3", stderrToNullDevice)
+  }
+
+  @Test
+  fun `-fork=1 through args or an argument provider is refused before Jazzer starts`() {
+    assertLibFuzzerArgumentRefused(
+      "-fork=1", "it runs the inputs in child processes whose output does not reach the task")
+  }
+
+  @Test
+  fun `-jobs=2 through args or an argument provider is refused before Jazzer starts`() {
+    assertLibFuzzerArgumentRefused(
+      "-jobs=2", "libFuzzer writes each job's output to a fuzz-N.log file instead of the task's streams")
+  }
+
+  @Test
+  fun `-close_fd_mask=1 keeps stderr and still runs`() {
+    assertLibFuzzerArgumentRuns("-close_fd_mask=1")
+  }
+
+  @Test
+  fun `-close_fd_mask=0 still runs`() {
+    assertLibFuzzerArgumentRuns("-close_fd_mask=0")
+  }
+
+  @Test
+  fun `-fork=0 still runs`() {
+    assertLibFuzzerArgumentRuns("-fork=0")
+  }
+
+  @Test
+  fun `every occurrence of a libFuzzer argument is checked, in args and in argument providers`() {
+    writeFixture(buildTail = libFuzzerArgumentRoutes)
+    writeSeedCorpus()
+
+    listOf(
+      arrayOf("-PviaArgs=-fork=1,-fork=0"),
+      arrayOf("-PviaArgs=-fork=0,-fork=1"),
+      arrayOf("-PviaArgs=-fork=1", "-PviaProvider=-fork=0"),
+      arrayOf("-PviaArgs=-fork=0", "-PviaProvider=-fork=1"),
+    ).forEach { routes ->
+      val refused = runner("fuzzPlain", "-PmaxFuzzTime=1", *routes).buildAndFail()
+
+      assertTrue(
+        refused.output.contains("fuzz 'plain': refusing the libFuzzer argument -fork=1:"), refused.output)
+      assertFalse(refused.output.contains("fixture fuzz executed"), refused.output)
+    }
+  }
+
+  private val minimizeProbeStreams = """
+    class ProbeStream : java.io.OutputStream() {
+      val writers = mutableSetOf<String>()
+      var closes = 0
+      @Synchronized override fun write(b: Int) { writers += Thread.currentThread().name }
+      @Synchronized override fun write(b: ByteArray, o: Int, l: Int) { writers += Thread.currentThread().name }
+      @Synchronized override fun close() { closes++ }
+    }
+    class GzipFile(file: File) : java.util.zip.GZIPOutputStream(file.outputStream())
+    val probe = ProbeStream()
+    tasks.named<JavaExec>("fuzzCodecMinimize") {
+      if (providers.gradleProperty("gzipOutputs").isPresent) {
+        standardOutput = GzipFile(file("minimize-out.gz"))
+        errorOutput = GzipFile(file("minimize-err.gz"))
+      } else {
+        standardOutput = probe
+        errorOutput = probe
+      }
+      doLast { println("probe writers=${'$'}{probe.writers.size} closes=${'$'}{probe.closes}") }
+    }
+  """.trimIndent()
+
+  @Test
+  fun `minimize with one stream for both outputs has it written by one thread, as Gradle does`() {
+    writeFixture(buildTail = minimizeProbeStreams)
+    writeSeedCorpus()
+    File(fixtureDir, "fake-merge-mode.txt").writeText("both-streams\n")
+
+    val result = runnerWithoutConfigurationCache("fuzzCodecMinimize").build()
+
+    assertTrue(result.output.contains("probe writers=1 closes=1"), result.output)
+  }
+
+  @Test
+  fun `minimize closes the consumer's streams when the merge's output ends, as Gradle does`() {
+    writeFixture(buildTail = minimizeProbeStreams)
+    writeSeedCorpus()
+    File(fixtureDir, "fake-merge-mode.txt").writeText("both-streams\n")
+
+    runnerWithoutConfigurationCache("fuzzCodecMinimize", "-PgzipOutputs").build()
+
+    fun gunzip(name: String) = java.util.zip.GZIPInputStream(File(fixtureDir, name).inputStream())
+      .use { it.readBytes().toString(Charsets.UTF_8) }
+    assertTrue(gunzip("minimize-out.gz").contains("fixture merge stdout 49"))
+    assertTrue(gunzip("minimize-err.gz").contains("fixture merge stderr 49"))
+  }
+
+  private val jazzerJvmArguments = listOf("-XX:+EnableDynamicAgentLoading", "--enable-native-access=ALL-UNNAMED")
+
+  private val staticJazzerJvmArguments = jazzerJvmArguments + "--sun-misc-unsafe-memory-access=allow"
+
+  private fun assumeTestJvmTakesTheUnsafeFlag() =
+    assumeTrue(Runtime.version().feature() >= 23, "--sun-misc-unsafe-memory-access needs Java 23")
+
+  @Test
+  fun `with no JVM arguments configured and bytecodeRelease unchanged Jazzer gets the plugin's list`() {
+    assumeTestJvmTakesTheUnsafeFlag()
+    writeFixture(keepJazzerJvmArgs = true)
+    writeSeedCorpus()
+
+    val run = runner("fuzzPlain", "fuzzCodecMinimize", "-PmaxFuzzTime=1").build()
+
+    assertEquals(staticJazzerJvmArguments, launchedJvmArguments(run.output, "fuzz"), run.output)
+    assertEquals(staticJazzerJvmArguments, launchedJvmArguments(run.output, "merge"), run.output)
+  }
+
+  @Test
+  fun `a JVM argument added through jvmArgs replaces the plugin's, so a deny stays the only setting`() {
+    assumeTestJvmTakesTheUnsafeFlag()
+    writeFixture(
+      keepJazzerJvmArgs = true,
+      buildTail = """
+        listOf("fuzzPlain", "fuzzCodecMinimize").forEach { name ->
+          tasks.named<JavaExec>(name) { jvmArgs("--sun-misc-unsafe-memory-access=deny") }
+        }
+      """.trimIndent(),
+    )
+    writeSeedCorpus()
+
+    val run = runner("fuzzPlain", "fuzzCodecMinimize", "-PmaxFuzzTime=1").build()
+
+    val expected = listOf("--sun-misc-unsafe-memory-access=deny")
+    assertEquals(expected, launchedJvmArguments(run.output, "fuzz"), run.output)
+    assertEquals(expected, launchedJvmArguments(run.output, "merge"), run.output)
+  }
+
+  @Test
+  fun `jvmArgs extended from their own value keep the plugin's arguments first`() {
+    assumeTestJvmTakesTheUnsafeFlag()
+    writeFixture(
+      keepJazzerJvmArgs = true,
+      buildTail = """
+        listOf("fuzzPlain", "fuzzCodecMinimize").forEach { name ->
+          tasks.named<JavaExec>(name) { jvmArgs = jvmArgs.orEmpty() + "-Xss4m" }
+        }
+      """.trimIndent(),
+    )
+    writeSeedCorpus()
+
+    val run = runner("fuzzPlain", "fuzzCodecMinimize", "-PmaxFuzzTime=1").build()
+
+    val expected = staticJazzerJvmArguments + "-Xss4m"
+    assertEquals(expected, launchedJvmArguments(run.output, "fuzz"), run.output)
+    assertEquals(expected, launchedJvmArguments(run.output, "merge"), run.output)
+  }
+
+  @Test
+  fun `replaced jvmArgs are exactly what Jazzer gets`() {
+    writeFixture(
+      keepJazzerJvmArgs = true,
+      buildTail = """
+        listOf("fuzzPlain", "fuzzCodecMinimize").forEach { name ->
+          tasks.named<JavaExec>(name) { jvmArgs = listOf("-Dfixture.replaced=1") }
+        }
+      """.trimIndent(),
+    )
+    writeSeedCorpus()
+
+    val run = runner("fuzzPlain", "fuzzCodecMinimize", "-PmaxFuzzTime=1").build()
+
+    val expected = listOf("-Dfixture.replaced=1")
+    assertEquals(expected, launchedJvmArguments(run.output, "fuzz"), run.output)
+    assertEquals(expected, launchedJvmArguments(run.output, "merge"), run.output)
+  }
+
+  @Test
+  fun `jvmArgs extended during configuration leave the launcher free for a javaLauncher set later`() {
+    assumeTestJvmTakesTheUnsafeFlag()
+    val feature = Runtime.version().feature()
+    writeFixture(
+      keepJazzerJvmArgs = true,
+      buildTail = """
+        java.toolchain { languageVersion = JavaLanguageVersion.of($feature) }
+        listOf("fuzzPlain", "fuzzCodecMinimize").forEach { name ->
+          tasks.named<JavaExec>(name) { jvmArgs = jvmArgs.orEmpty() + "-Xss4m" }
+        }
+        afterEvaluate {
+          listOf("fuzzPlain", "fuzzCodecMinimize").forEach { name ->
+            tasks.named<JavaExec>(name) {
+              javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of($feature) }
+            }
+          }
+        }
+      """.trimIndent(),
+    )
+    writeSeedCorpus()
+
+    val run = runner("fuzzPlain", "fuzzCodecMinimize", "-PmaxFuzzTime=1", *onlyTheTestJdk).build()
+
+    assertEquals(testJavaHome, launchedJavaHome(run.output, "fuzz"), run.output)
+    assertEquals(testJavaHome, launchedJavaHome(run.output, "merge"), run.output)
+    assertEquals(staticJazzerJvmArguments + "-Xss4m", launchedJvmArguments(run.output, "fuzz"), run.output)
+  }
+
+  @Test
+  fun `a jvmArgs read during configuration with bytecodeRelease lowered needs no JDK of that release`() {
+    val lowered = Runtime.version().feature() - 1
+    writeLoweredFixture(
+      """
+        println("fixture configuration jvmArgs=" + tasks.named<JavaExec>("fuzzPlain").get().jvmArgs)
+      """,
+      keepJazzerJvmArgs = true,
+    )
+
+    val help = runner("help", *onlyTheTestJdk).build()
+    val fuzz = runner("fuzzPlain", "-PmaxFuzzTime=1", *onlyTheTestJdk).buildAndFail()
+
+    assertTrue(help.output.contains("fixture configuration jvmArgs=$staticJazzerJvmArguments"), help.output)
+    assertTrue(fuzz.output.contains("{languageVersion=$lowered, "), fuzz.output)
+    assertFalse(fuzz.output.contains("fixture fuzz executed"), fuzz.output)
+  }
+
+  /**
+   * bytecodeRelease below the test JVM, whose JDK is the only one Gradle may use, so a run
+   * on the lowered launcher cannot start and a run on the test JVM shows the plugin left it.
+   */
+  private fun writeLoweredFixture(
+    consumerTail: String,
+    keepJazzerJvmArgs: Boolean = false,
+    lowered: Int = Runtime.version().feature() - 1,
+  ) {
+    val feature = Runtime.version().feature()
+    writeFixture(
+      keepJazzerJvmArgs = keepJazzerJvmArgs,
+      buildTail = """
+        java.toolchain { languageVersion = JavaLanguageVersion.of($feature) }
+        hardening { bytecodeRelease = $lowered }
+      """.trimIndent() + "\n" + consumerTail.trimIndent(),
+    )
+    writeSeedCorpus()
+  }
+
+  private fun assertRanOnTheTestJvm(consumerTail: String) {
+    writeLoweredFixture(consumerTail)
+
+    val run = runner("fuzzPlain", "fuzzCodecMinimize", "-PmaxFuzzTime=1", *onlyTheTestJdk).build()
+
+    assertEquals(testJavaHome, launchedJavaHome(run.output, "fuzz"), run.output)
+    assertEquals(testJavaHome, launchedJavaHome(run.output, "merge"), run.output)
+  }
+
+  @Test
+  fun `an executable set after the hardening block keeps its JVM when bytecodeRelease is lowered`() {
+    assertRanOnTheTestJvm(
+      """
+        listOf("fuzzPlain", "fuzzCodecMinimize").forEach { name ->
+          tasks.named<JavaExec>(name) { setExecutable("$testJava") }
+        }
+      """,
+    )
+  }
+
+  @Test
+  fun `an executable set in the consumer's afterEvaluate keeps its JVM when bytecodeRelease is lowered`() {
+    assertRanOnTheTestJvm(
+      """
+        afterEvaluate {
+          listOf("fuzzPlain", "fuzzCodecMinimize").forEach { name ->
+            tasks.named<JavaExec>(name) { setExecutable("$testJava") }
+          }
+        }
+      """,
+    )
+  }
+
+  @Test
+  fun `an executable set by a configureEach registered after the plugin keeps its JVM`() {
+    assertRanOnTheTestJvm(
+      """
+        tasks.withType<JavaExec>().configureEach {
+          if (name == "fuzzPlain" || name == "fuzzCodecMinimize") setExecutable("$testJava")
+        }
+      """,
+    )
+  }
+
+  @Test
+  fun `an explicit javaLauncher wins over a lowered bytecodeRelease`() {
+    assertRanOnTheTestJvm(
+      """
+        listOf("fuzzPlain", "fuzzCodecMinimize").forEach { name ->
+          tasks.named<JavaExec>(name) {
+            javaLauncher = javaToolchains.launcherFor {
+              languageVersion = JavaLanguageVersion.of(${Runtime.version().feature()})
+            }
+          }
+        }
+      """,
+    )
+  }
+
+  @Test
+  fun `an explicit javaLauncher read during configuration runs when bytecodeRelease is lowered`() {
+    assertRanOnTheTestJvm(
+      """
+        listOf("fuzzPlain", "fuzzCodecMinimize").forEach { name ->
+          tasks.named<JavaExec>(name) {
+            javaLauncher = javaToolchains.launcherFor {
+              languageVersion = JavaLanguageVersion.of(${Runtime.version().feature()})
+            }
+            println("fixture configuration launcher=" + javaLauncher.get().metadata.languageVersion)
+          }
+        }
+      """,
+    )
+  }
+
+  @Test
+  fun `a launcher read during configuration keeps the toolchain JDK when bytecodeRelease is lowered`() {
+    writeLoweredFixture(
+      """
+        tasks.named<JavaExec>("fuzzPlain") {
+          println("fixture configuration launcher=" + javaLauncher.get().metadata.languageVersion)
+        }
+      """,
+      keepJazzerJvmArgs = true,
+    )
+
+    val run = runner("fuzzPlain", "-PmaxFuzzTime=1", *onlyTheTestJdk).build()
+
+    assertEquals(testJavaHome, launchedJavaHome(run.output, "fuzz"), run.output)
+    assertEquals(staticJazzerJvmArguments, launchedJvmArguments(run.output, "fuzz"), run.output)
+  }
+
+  @Test
+  fun `JVM arguments added through jvmArgumentProviders leave the launcher to be lowered`() {
+    val lowered = Runtime.version().feature() - 1
+    writeLoweredFixture(
+      """
+        tasks.named<JavaExec>("fuzzPlain") {
+          jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Xss4m") })
+        }
+      """,
+      keepJazzerJvmArgs = true,
+    )
+
+    val failed = runner("fuzzPlain", "-PmaxFuzzTime=1", *onlyTheTestJdk).buildAndFail()
+
+    assertTrue(failed.output.contains("{languageVersion=$lowered, "), failed.output)
+  }
+
+  private fun lockedTail(property: String, value: String, lock: String, vararg tasks: String) = """
+    listOf(${tasks.joinToString { "\"$it\"" }}).forEach { name ->
+      tasks.named<JavaExec>(name) {
+        $property = $value
+        $property.$lock()
+      }
+    }
+  """
+
+  private val lockedJvmArguments = listOf("-Dfixture.locked=1")
+
+  private fun lockedJvmArgumentsTail(lock: String, vararg tasks: String) =
+    lockedTail("jvmArguments", "listOf(\"-Dfixture.locked=1\")", lock, *tasks)
+
+  /** Gets past graph preparation: the run then asks for the lowered JDK, which only the test JVM's absence stops. */
+  private fun assertAsksForTheLoweredJdk(consumerTail: String) {
+    val lowered = Runtime.version().feature() - 1
+    writeLoweredFixture(consumerTail, keepJazzerJvmArgs = true)
+
+    val run = runner("fuzzPlain", "-PmaxFuzzTime=1", *onlyTheTestJdk).buildAndFail()
+    val minimize = runner("fuzzCodecMinimize", *onlyTheTestJdk).buildAndFail()
+
+    listOf(run, minimize).forEach { failed ->
+      assertFalse(failed.output.contains("cannot be changed any further"), failed.output)
+      assertTrue(failed.output.contains("{languageVersion=$lowered, "), failed.output)
+    }
+  }
+
+  @Test
+  fun `with bytecodeRelease lowered a jvmArguments list locked by disallowChanges leaves the launcher to be lowered`() {
+    assertAsksForTheLoweredJdk(lockedJvmArgumentsTail("disallowChanges", "fuzzPlain", "fuzzCodecMinimize"))
+  }
+
+  @Test
+  fun `with bytecodeRelease lowered a jvmArguments list locked by finalizeValue leaves the launcher to be lowered`() {
+    assertAsksForTheLoweredJdk(lockedJvmArgumentsTail("finalizeValue", "fuzzPlain", "fuzzCodecMinimize"))
+  }
+
+  @Test
+  fun `with bytecodeRelease lowered a javaLauncher convention of the consumer's gives way to the lowered JDK`() {
+    assertAsksForTheLoweredJdk(
+      """
+        listOf("fuzzPlain", "fuzzCodecMinimize").forEach { name ->
+          tasks.named<JavaExec>(name) {
+            javaLauncher.convention(
+              javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(${Runtime.version().feature()}) }
+            )
+          }
+        }
+      """,
+    )
+  }
+
+  private fun lockedLauncherTail(lock: String, vararg tasks: String) = lockedTail(
+    "javaLauncher",
+    "javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(${Runtime.version().feature()}) }",
+    lock,
+    *tasks,
+  )
+
+  @Test
+  fun `with bytecodeRelease lowered a javaLauncher locked by disallowChanges runs Jazzer on that launcher`() {
+    assertRanOnTheTestJvm(lockedLauncherTail("disallowChanges", "fuzzPlain", "fuzzCodecMinimize"))
+  }
+
+  @Test
+  fun `with bytecodeRelease lowered a javaLauncher locked by finalizeValue runs Jazzer on that launcher`() {
+    assertRanOnTheTestJvm(lockedLauncherTail("finalizeValue", "fuzzPlain", "fuzzCodecMinimize"))
+  }
+
+  private val classFileVersionLossMessage =
+    "fuzz 'plain': Jazzer could not instrument 1 class(es) (java.util.regex.Pattern\$BnM), " +
+      "so this run fuzzed them blind; Jazzer reported class-file major version(s) 71 (Java 27), " +
+      "newer than it reads. Classes on the fuzz class path get their class-file version from their " +
+      "compilation (hardening.bytecodeRelease for this project's), and the JDK's own classes from " +
+      "the JVM, which is a JDK of hardening.bytecodeRelease when that release is 23 or later and " +
+      "below the toolchain's language version, unless the fuzz task sets its own JVM or the build " +
+      "reads or locks its launcher during configuration."
+
+  private fun assertLossOnTheTestJvm(consumerTail: String, lowered: Int) {
+    writeLoweredFixture(consumerTail, lowered = lowered)
+    File(fixtureDir, "fake-fuzz-mode.txt").writeText("uninstrumented\n")
+
+    val failed = runner("fuzzPlain", "-PmaxFuzzTime=1", *onlyTheTestJdk).buildAndFail()
+
+    assertEquals(testJavaHome, launchedJavaHome(failed.output, "fuzz"), failed.output)
+    assertTrue(failed.output.contains("> $classFileVersionLossMessage"), failed.output)
+  }
+
+  @Test
+  fun `an instrumentation loss on a launcher the task set with bytecodeRelease lowered names what moves the JVM`() {
+    assertLossOnTheTestJvm(
+      """
+        tasks.named<JavaExec>("fuzzPlain") {
+          javaLauncher = javaToolchains.launcherFor {
+            languageVersion = JavaLanguageVersion.of(${Runtime.version().feature()})
+          }
+        }
+      """,
+      lowered = Runtime.version().feature() - 1,
+    )
+  }
+
+  @Test
+  fun `an instrumentation loss with bytecodeRelease below 23 names what moves the JVM`() {
+    assertLossOnTheTestJvm("", lowered = 22)
+  }
+
+  private data class Launch(val javaHome: String, val jvmArguments: List<String>)
+
+  /** Each target's launch as the fake reported it, without the -D options Gradle adds. */
+  private fun launches(output: String): Map<String, Launch> =
+    Regex("fixture fuzz launch target=com\\.example\\.(\\w+) java\\.home=(\\S+) jvm arguments=\\[(.*)]")
+      .findAll(output)
+      .associate { match ->
+        val (target, home, arguments) = match.destructured
+        target to Launch(
+          File(home).canonicalPath,
+          arguments.split(", ").filter { it.isNotEmpty() && (!it.startsWith("-D") || it.startsWith("-Dfixture.")) },
+        )
+      }
+
+  /** What a consumer can do to a fuzz task's launcher and JVM arguments, one target each. */
+  private fun launchConfigurations(): Map<String, String> {
+    val testJdk = "javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(${Runtime.version().feature()}) }"
+    return linkedMapOf(
+      "Unset" to "",
+      "ArgumentsValue" to "jvmArguments = listOf(\"-Dfixture.value=1\")",
+      "ArgumentsConvention" to "jvmArguments.convention(listOf(\"-Dfixture.convention=1\"))",
+      "ArgumentsValueDisallowChanges" to "jvmArguments = listOf(\"-Dfixture.locked=1\"); jvmArguments.disallowChanges()",
+      "ArgumentsValueFinalizeValue" to "jvmArguments = listOf(\"-Dfixture.locked=1\"); jvmArguments.finalizeValue()",
+      "ArgumentsDisallowChanges" to "jvmArguments.disallowChanges()",
+      "ArgumentsFinalizeValue" to "jvmArguments.finalizeValue()",
+      "ArgumentsRead" to "println(\"fixture configuration jvmArguments=\" + jvmArguments.get())",
+      "ArgumentsExtended" to "jvmArgs = jvmArgs.orEmpty() + \"-Xss4m\"",
+      "LauncherValue" to "javaLauncher = $testJdk",
+      "LauncherConvention" to "javaLauncher.convention($testJdk)",
+      "LauncherValueDisallowChanges" to "javaLauncher = $testJdk; javaLauncher.disallowChanges()",
+      "LauncherValueFinalizeValue" to "javaLauncher = $testJdk; javaLauncher.finalizeValue()",
+      "LauncherDisallowChanges" to "javaLauncher.disallowChanges()",
+      "LauncherFinalizeValue" to "javaLauncher.finalizeValue()",
+      "LauncherRead" to "println(\"fixture configuration launcher=\" + javaLauncher.get().metadata.languageVersion)",
+    )
+  }
+
+  private fun writeLaunchConfigurationFixture(bytecodeRelease: Int?, configurations: Map<String, String>) {
+    writeFixture(
+      keepJazzerJvmArgs = true,
+      buildTail = buildString {
+        appendLine("java.toolchain { languageVersion = JavaLanguageVersion.of(${Runtime.version().feature()}) }")
+        bytecodeRelease?.let { appendLine("hardening { bytecodeRelease = $it }") }
+        appendLine("hardening {")
+        configurations.keys.forEach { appendLine("  fuzz.register(\"case$it\") { targetClass = \"com.example.$it\" }") }
+        appendLine("}")
+        configurations.forEach { (case, consumer) ->
+          appendLine("tasks.named<JavaExec>(\"fuzzCase$case\") {")
+          appendLine("  mainClass = \"com.example.FakeFuzz\"")
+          appendLine("  classpath = files(layout.buildDirectory.dir(\"fuzz-classes\"))")
+          appendLine("  $consumer")
+          appendLine("}")
+        }
+      },
+    )
+  }
+
+  private fun runLaunchConfigurations(configurations: Map<String, String>, vararg jdks: String) =
+    runner(*configurations.keys.map { "fuzzCase$it" }.toTypedArray(), "-PmaxFuzzTime=1", *jdks).build()
+
+  private fun launchesAtTheBase(configurations: Map<String, String>) = configurations.keys.associateWith { case ->
+    Launch(
+      testJavaHome,
+      when (case) {
+        "ArgumentsValue" -> listOf("-Dfixture.value=1")
+        "ArgumentsConvention" -> listOf("-Dfixture.convention=1")
+        "ArgumentsValueDisallowChanges", "ArgumentsValueFinalizeValue" -> lockedJvmArguments
+        "ArgumentsExtended" -> staticJazzerJvmArguments + "-Xss4m"
+        else -> staticJazzerJvmArguments
+      },
+    )
+  }
+
+  @Test
+  fun `with bytecodeRelease unchanged every launcher and argument configuration launches as at the base`() {
+    assumeTestJvmTakesTheUnsafeFlag()
+    val configurations = launchConfigurations()
+    writeLaunchConfigurationFixture(null, configurations)
+
+    val run = runLaunchConfigurations(configurations, *onlyTheTestJdk)
+
+    assertEquals(launchesAtTheBase(configurations), launches(run.output), run.output)
+  }
+
+  @Test
+  fun `with bytecodeRelease below 23 every launcher and argument configuration launches as with it unchanged`() {
+    assumeTestJvmTakesTheUnsafeFlag()
+    val configurations = launchConfigurations()
+    writeLaunchConfigurationFixture(22, configurations)
+
+    val run = runLaunchConfigurations(configurations, *onlyTheTestJdk)
+
+    assertEquals(launchesAtTheBase(configurations), launches(run.output), run.output)
+  }
+
+  @Test
+  fun `fuzz tasks ask for a JDK of a bytecodeRelease of 23`() {
+    assumeTrue(Runtime.version().feature() > 23, "the toolchain must be newer than 23")
+    writeLoweredFixture("", lowered = 23)
+
+    val failed = runner("fuzzPlain", "-PmaxFuzzTime=1", *onlyTheTestJdk).buildAndFail()
+
+    assertTrue(failed.output.contains("{languageVersion=23, "), failed.output)
+    assertFalse(failed.output.contains("fixture fuzz executed"), failed.output)
+  }
+
+  private class InstalledJdk(val home: File, val feature: Int, val runtimeVersion: String) {
+    val earlyAccess = runtimeVersion.contains("-ea")
+    override fun toString() = "$runtimeVersion at $home"
+  }
+
+  /**
+   * JDKs at the places JDK installers and CI runners put them, read from each one's release
+   * file. The fixtures these tests pick from name no toolchain vendor, so any vendor is usable.
+   */
+  private val installedJdks: List<InstalledJdk> by lazy {
+    val home = System.getProperty("user.home")
+    val roots = listOf("/Library/Java/JavaVirtualMachines", "$home/Library/Java/JavaVirtualMachines", "/usr/lib/jvm")
+      .map(::File)
+    val candidates = roots.flatMap { it.listFiles().orEmpty().toList() }
+      .map { if (File(it, "Contents/Home").isDirectory) File(it, "Contents/Home") else it } +
+      System.getenv().filterKeys { it.startsWith("JAVA_HOME_") }.values.map(::File)
+    candidates.mapNotNull { jdk ->
+      val release = File(jdk, "release").takeIf { it.isFile }?.readText() ?: return@mapNotNull null
+      fun field(name: String) = Regex("(?m)^$name=\"([^\"]*)\"").find(release)?.groupValues?.get(1)
+      val version = field("JAVA_VERSION") ?: return@mapNotNull null
+      val feature = Regex("^(?:1\\.)?([0-9]+)").find(version)?.groupValues?.get(1)?.toIntOrNull()
+        ?: return@mapNotNull null
+      if (!File(jdk, "bin/java").canExecute()) return@mapNotNull null
+      InstalledJdk(jdk.canonicalFile, feature, field("JAVA_RUNTIME_VERSION") ?: version)
+    }.distinctBy { it.home }
+  }
+
+  /** The newest general-availability JDK whose feature release [accept]s; the test is skipped without one. */
+  private fun assumeInstalledJdk(wanted: String, accept: (Int) -> Boolean): InstalledJdk {
+    val chosen = installedJdks.filter { !it.earlyAccess && accept(it.feature) }.maxByOrNull { it.feature }
+    assumeTrue(chosen != null, "no general-availability JDK $wanted here; found: $installedJdks")
+    return chosen!!
+  }
+
+  @Test
+  fun `with bytecodeRelease unchanged jvmArgs read during configuration and an executable of another JDK set later run on that JDK`() {
+    val feature = Runtime.version().feature()
+    // FakeFuzz and FakeMerge are compiled at the test JVM's release, which a newer JDK runs
+    val newer = assumeInstalledJdk("newer than $feature") { it > feature }
+    writeFixture(
+      keepJazzerJvmArgs = true,
+      buildTail = """
+        java.toolchain { languageVersion = JavaLanguageVersion.of($feature) }
+        listOf("fuzzPlain", "fuzzCodecMinimize").forEach { name ->
+          tasks.named<JavaExec>(name) { jvmArgs = jvmArgs.orEmpty() + "-Xss4m" }
+        }
+        afterEvaluate {
+          listOf("fuzzPlain", "fuzzCodecMinimize").forEach { name ->
+            tasks.named<JavaExec>(name) { setExecutable("${File(newer.home, "bin/java").absolutePath}") }
+          }
+        }
+      """.trimIndent(),
+    )
+    writeSeedCorpus()
+
+    val run = runner("fuzzPlain", "fuzzCodecMinimize", "-PmaxFuzzTime=1", *onlyTheTestJdk).build()
+
+    assertEquals(newer.home.canonicalPath, launchedJavaHome(run.output, "fuzz"), run.output)
+    assertEquals(newer.home.canonicalPath, launchedJavaHome(run.output, "merge"), run.output)
+    assertEquals(staticJazzerJvmArguments + "-Xss4m", launchedJvmArguments(run.output, "fuzz"), run.output)
+  }
+
+  @Test
+  fun `a reused configuration cache entry still runs Jazzer on the lowered JDK with its arguments`() {
+    val feature = Runtime.version().feature()
+    // FakeFuzz is compiled at bytecodeRelease, so the lowered JDK runs it; only fuzzPlain runs,
+    // since FakeMerge is compiled at the test JVM's release.
+    val lower = assumeInstalledJdk("from 23 below $feature") { it in 23 until feature }
+    writeFixture(
+      keepJazzerJvmArgs = true,
+      buildTail = """
+        java.toolchain { languageVersion = JavaLanguageVersion.of($feature) }
+        hardening { bytecodeRelease = ${lower.feature} }
+      """.trimIndent(),
+    )
+    val bothJdks = arrayOf(
+      "-Dorg.gradle.java.installations.auto-detect=false",
+      "-Dorg.gradle.java.installations.auto-download=false",
+      "-Dorg.gradle.java.installations.paths=${System.getProperty("java.home")},${lower.home.path}",
+    )
+
+    val first = runner("fuzzPlain", "-PmaxFuzzTime=1", *bothJdks).build()
+    val second = runner("fuzzPlain", "-PmaxFuzzTime=1", *bothJdks).build()
+
+    assertTrue(second.output.contains("Configuration cache entry reused."), second.output)
+    listOf(first, second).forEach { run ->
+      assertEquals(lower.home.canonicalPath, launchedJavaHome(run.output, "fuzz"), run.output)
+      assertEquals(staticJazzerJvmArguments, launchedJvmArguments(run.output, "fuzz"), run.output)
+    }
   }
 
   @Test

@@ -28,6 +28,11 @@ abstract class HardeningExtension @Inject constructor(objects: ObjectFactory) {
   /** Bytecode release the sources are recompiled to for the tools (defaults to the
    *  consuming project's Java toolchain). Lower it if a tool's bundled ASM lags the
    *  class-file version the main compilation produces.
+   *  When it is 23 or later (a JVM before 23 refuses Jazzer's JVM arguments) and lower than
+   *  the toolchain's language version, the fuzz tasks also run Jazzer on a JDK of this
+   *  release, which Gradle must find or provision, unless a fuzz task sets its own
+   *  executable or javaLauncher, or the build reads or locks that task's javaLauncher during
+   *  configuration.
    *  The recompile stays even at the toolchain's version: it also strips module-info and
    *  merges the main and test classes into one plain classpath root for the tools. */
   abstract val bytecodeRelease: Property<Int>
