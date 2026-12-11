@@ -606,8 +606,8 @@ It is also not packaged into the published Gradle plugin, copied into consumers,
 activated merely because a build applies the plugin. Each eligible public open-source
 Sava repository must deliberately copy the certificate to its own root before the
 presence-based activation above can see it. Package scope alone is not eligibility: the
-certificate does **not** apply to GLAM repositories, private `idl-src-gen`, or an
-unrelated adopter. Those projects use the same hardening process with open-source PIT
+certificate does **not** apply to GLAM repositories, a private `software.sava` repository,
+or an unrelated adopter. Those projects use the same hardening process with open-source PIT
 unless they obtain a licence that applies to them. The unique
 `subscriptions.arcmutate.com` download URL is private and must stay out of source,
 documentation, logs, and commit messages.
@@ -2836,8 +2836,8 @@ Java toolchain, and the generated replay/support sources require Java 17+.
    repository visibility, and entitlement all apply to an eligible public Sava repo,
    deliberately copy the `sava-build` repository-root certificate here and commit it
    as `arcmutate-licence.txt`. The plugin never distributes it. Never copy the Sava OSS
-   certificate into GLAM, private `idl-src-gen`, or an unrelated project; all of them
-   work without it using open-source PIT, or may supply a different licence that applies
+   certificate into GLAM, a private `software.sava` repository, or an unrelated project; all
+   of them work without it using open-source PIT, or may supply a different licence that applies
    to them. Keep every private subscription download URL out of the repository and
    commit messages.
 7. Register fuzz targets wherever arbitrary structured input can expose deeper parser,
@@ -2850,7 +2850,9 @@ Java toolchain, and the generated replay/support sources require Java 17+.
    `tools/fleet-manifest.txt` in the plugin repo so an explicit cross-repository
    local-fuzz experiment can discover it *(casebook: the optional fleet runner that
    remained mandatory to maintain)*. Ordinary local-fuzz runs skip absent
-   sibling checkouts; its opt-in strict mode refuses omissions.
+   sibling checkouts; its opt-in strict mode refuses omissions. A private repository's
+   slug stays out of that public file: ordinary mode runs its checkout when passed as an
+   argument, and the release experiment, which takes no checkout arguments, leaves it out.
 ## Agent instructions template
 
 Copy the block printed by `./gradlew :module:hardeningAgentTemplate` (or

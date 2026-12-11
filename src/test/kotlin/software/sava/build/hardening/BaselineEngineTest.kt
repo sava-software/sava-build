@@ -506,17 +506,17 @@ class BaselineEngineTest {
 
   @Test
   fun `fallback pairing keeps the recorded order under a uniform shift`() {
-    // idl-src-gen f8df935a3: two siblings 494 lines further down, recorded out of file order.
+    // One consumer's baseline: two siblings 494 lines further down, recorded out of file order.
     // Every pairing has the same absolute distance total, so an absolute cost would let the
     // file-order tie-break cross the labels; the squared cost keeps each on its own line.
-    val key = "Entrypoint,resolveCrateDirectory,RemoveConditionalMutator_EQUAL_ELSE,SURVIVED"
+    val key = "Router,resolvePath,RemoveConditionalMutator_EQUAL_ELSE,SURVIVED"
     val accepted = listOf(
-      BaselineNotes.Row(key, "# earlier-assignment", listOf(3098)),
-      BaselineNotes.Row(key, "# resolve-identity", listOf(3096)),
+      BaselineNotes.Row(key, "# alpha-family", listOf(3098)),
+      BaselineNotes.Row(key, "# beta-family", listOf(3096)),
     )
     val retag = BaselineEngine.retagRewrite(accepted, mapOf(key to listOf("3590", "3592")))
     assertEquals(
-      listOf("$key # earlier-assignment # line 3592", "$key # resolve-identity # line 3590"),
+      listOf("$key # alpha-family # line 3592", "$key # beta-family # line 3590"),
       retag.written,
     )
     assertEquals(listOf(key), retag.ambiguousFallbackKeys)

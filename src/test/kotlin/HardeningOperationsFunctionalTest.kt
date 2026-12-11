@@ -325,31 +325,31 @@ class HardeningOperationsFunctionalTest {
 
   @Test
   fun `installed help separates long generated task names from their descriptions`() {
-    val output = HardeningHelpText.render(listOf("valuationManager"), emptyList())
+    val output = HardeningHelpText.render(listOf("longishSuiteName"), emptyList())
 
     assertTrue(
       Regex(
-        "(?m)^[ \\t]+pitestValuationManager\\s{2,}" +
+        "(?m)^[ \\t]+pitestLongishSuiteName\\s{2,}" +
             "run the suite's normal PIT mutation workflow$"
       ).containsMatchIn(output),
       output,
     )
     assertTrue(
       Regex(
-        "(?m)^[ \\t]+pitestValuationManagerVerify\\s{2,}" +
+        "(?m)^[ \\t]+pitestLongishSuiteNameVerify\\s{2,}" +
             "check a completed report against the suite ratchet; scoped reports remain diagnostic$"
       ).containsMatchIn(output),
       output,
     )
     assertTrue(
       Regex(
-        "(?m)^[ \\t]+pitestValuationManagerDebt\\s{2,}" +
+        "(?m)^[ \\t]+pitestLongishSuiteNameDebt\\s{2,}" +
             "inspect committed records and latest full-report debt without running PIT$"
       ).containsMatchIn(output),
       output,
     )
     assertTrue(
-      output.contains("pitestValuationManagerTimeoutAuditInit  seed the suite timeout audit"),
+      output.contains("pitestLongishSuiteNameTimeoutAuditInit  seed the suite timeout audit"),
       output,
     )
     assertFalse(output.contains("TimeoutAuditInitseed"), output)

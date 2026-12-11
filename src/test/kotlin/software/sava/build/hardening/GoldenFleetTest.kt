@@ -20,9 +20,13 @@ import java.io.File
  * regression that would only surface in a consumer's verify after release fails
  * here first, against the exact rows it would break on.
  *
- * The corpus must stay byte-identical to the fleet's committed state — a failure
- * here is fixed in the parser (or recorded as a named known-bad row below), never
- * by editing the snapshot.
+ * The snapshots of private repositories (the manifest's `private-*` rows, their
+ * commits redacted) are the exception: their package, class, method, suite and label
+ * names are renamed one to one, so their rows keep the shapes the parsers read, and
+ * each README is a synthetic one naming its audited timeouts' classes and methods, so
+ * the README cause check passes there by construction. Every other snapshot must stay byte-identical to the fleet's
+ * committed state — a failure here is fixed in the parser (or recorded as a named
+ * known-bad row below), never by editing the snapshot.
  */
 class GoldenFleetTest {
 
@@ -62,7 +66,7 @@ class GoldenFleetTest {
     val knownUndocumentedCauses: Set<String> = emptySet()
 
     /**
-     * These byte-identical historical snapshots predate the cause-category field.
+     * These historical snapshots predate the cause-category field.
      * Pin the debt exactly instead of rewriting their provenance or letting a new
      * unclassified member disappear into a count. Current consumer records must
      * carry an admissible `cause:liveness`; the parser's unit tests cover that
@@ -80,7 +84,7 @@ class GoldenFleetTest {
       "http-servers/http-servers-jetty/dispatch-timeouts.csv: software.sava.http_servers.jetty.JettyController,handle,VoidMethodCallMutator # missing cause:liveness/resource/harness/untriaged",
       "http-servers/http-servers-jetty/dispatch-timeouts.csv: software.sava.http_servers.jetty.JettyQueryHandler,handle,VoidMethodCallMutator # missing cause:liveness/resource/harness/untriaged",
       "http-servers/http-servers-jetty/dispatch-timeouts.csv: software.sava.http_servers.jetty.JettyCachedJsonResponseHandler,handle,VoidMethodCallMutator # missing cause:liveness/resource/harness/untriaged",
-      "idl-src-gen/idl-src-gen/jsonParse-timeouts.csv: software.sava.idl.generator.LegacyAnchorIdlConverter,convert,RemoveConditionalMutator_EQUAL_ELSE # missing cause:liveness/resource/harness/untriaged",
+      "private-2/module-2/suite2-timeouts.csv: example.two.p03.C012,m028,RemoveConditionalMutator_EQUAL_ELSE # missing cause:liveness/resource/harness/untriaged",
       "ix-proxy/ix-proxy/ixProxy-timeouts.csv: systems.glam.ix.proxy.ConfigLoader\$Worker,get,MathMutator # missing cause:liveness/resource/harness/untriaged",
       "ix-proxy/ix-proxy/ixProxy-timeouts.csv: systems.glam.ix.proxy.ConfigLoader\$Worker,get,RemoveConditionalMutator_ORDER_ELSE # missing cause:liveness/resource/harness/untriaged",
       "json-iterator/json-iterator/iterator-timeouts.csv: systems.comodal.jsoniter.BaseJsonIterator,reduceScale,IncrementsMutator # missing cause:liveness/resource/harness/untriaged",
@@ -138,21 +142,21 @@ class GoldenFleetTest {
       "sava/sava-rpc/ws-timeouts.csv: software.sava.rpc.json.http.ws.SolanaJsonRpcWebsocket,lambda\$connect\$2,RemoveConditionalMutator_EQUAL_ELSE # missing cause:liveness/resource/harness/untriaged",
       "sava/sava-rpc/ws-timeouts.csv: software.sava.rpc.json.http.ws.SolanaJsonRpcWebsocket,lambda\$connect\$1,NakedReceiverMutator # missing cause:liveness/resource/harness/untriaged",
       "sava/sava-rpc/ws-timeouts.csv: software.sava.rpc.json.http.ws.SolanaJsonRpcWebsocket,closed,RemoveConditionalMutator_ORDER_ELSE # missing cause:liveness/resource/harness/untriaged",
-      "vault-stat-service/vault-stat-service/service-timeouts.csv: systems.glam.services.vault.stats.rest.handlers.glam.tables.BaseGlamVaultTableHandler,extendAndCreateTables,RemoveConditionalMutator_EQUAL_IF # missing cause:liveness/resource/harness/untriaged",
-      "vault-stat-service/vault-stat-service/service-timeouts.csv: systems.glam.services.vault.stats.rest.handlers.glam.tables.BaseGlamVaultTableHandler,extendAndCreateTables,RemoveConditionalMutator_EQUAL_ELSE # missing cause:liveness/resource/harness/untriaged",
-      "vault-stat-service/vault-stat-service/service-timeouts.csv: systems.glam.services.vault.stats.rest.handlers.glam.sparkle.SparkleHandler,generatePNG,IncrementsMutator # missing cause:liveness/resource/harness/untriaged",
-      "vault-stat-service/vault-stat-service/service-timeouts.csv: systems.glam.services.vault.stats.rest.handlers.glam.sparkle.SparkleHandler,generatePNG,RemoveConditionalMutator_ORDER_IF # missing cause:liveness/resource/harness/untriaged",
-      "vault-stat-service/vault-stat-service/service-timeouts.csv: systems.glam.services.vault.stats.rest.handlers.glam.sparkle.SparkleHandler,generatePNG,MathMutator # missing cause:liveness/resource/harness/untriaged",
-      "vault-stat-service/vault-stat-service/service-timeouts.csv: systems.glam.services.logging.BaseJulLogger,formatPlaceholders,IncrementsMutator # missing cause:liveness/resource/harness/untriaged",
-      "vault-stat-service/vault-stat-service/service-timeouts.csv: systems.glam.services.vault.stats.rest.handlers.kamino.KaminoVaultContextHandler,httpResponse,RemoveConditionalMutator_EQUAL_ELSE # missing cause:liveness/resource/harness/untriaged",
-      "vault-stat-service/vault-stat-service/service-timeouts.csv: systems.glam.services.vault.stats.rest.handlers.kamino.KaminoVaultContextHandler,httpResponse,VoidMethodCallMutator # missing cause:liveness/resource/harness/untriaged",
-      "vault-stat-service/vault-stat-service/service-timeouts.csv: systems.glam.services.vault.stats.rest.handlers.kamino.KaminoReserveContextsHandler,httpResponse,VoidMethodCallMutator # missing cause:liveness/resource/harness/untriaged",
-      "vault-stat-service/vault-stat-service/service-timeouts.csv: systems.glam.services.monitor.IncidentNotifierImpl,queueResponse,VoidMethodCallMutator # missing cause:liveness/resource/harness/untriaged",
-      "vault-stat-service/vault-stat-service/service-timeouts.csv: systems.glam.services.monitor.IncidentNotifierImpl,run,RemoveConditionalMutator_EQUAL_ELSE # missing cause:liveness/resource/harness/untriaged",
-      "vault-stat-service/vault-stat-service/service-timeouts.csv: systems.glam.services.monitor.IncidentNotifierImpl,run,VoidMethodCallMutator # missing cause:liveness/resource/harness/untriaged",
-      "vault-stat-service/vault-stat-service/valuationManager-timeouts.csv: systems.glam.services.vault.stats.value.GlamVaultValuationManagerImpl,glamVaultTableUpdate,RemoveConditionalMutator_EQUAL_IF # missing cause:liveness/resource/harness/untriaged",
-      "vault-stat-service/vault-stat-service/value-timeouts.csv: systems.glam.services.vault.stats.value.GlamVaultExecutorImpl,refreshStateContext,RemoveConditionalMutator_EQUAL_ELSE # missing cause:liveness/resource/harness/untriaged",
-      "vault-stat-service/vault-stat-service/value-timeouts.csv: systems.glam.services.vault.stats.value.GlamStateContextCacheImpl,run,VoidMethodCallMutator # missing cause:liveness/resource/harness/untriaged",
+      "private-1/module/suite2-timeouts.csv: example.one.p09.C023,m065,RemoveConditionalMutator_EQUAL_IF # missing cause:liveness/resource/harness/untriaged",
+      "private-1/module/suite2-timeouts.csv: example.one.p09.C023,m065,RemoveConditionalMutator_EQUAL_ELSE # missing cause:liveness/resource/harness/untriaged",
+      "private-1/module/suite2-timeouts.csv: example.one.p08.C021,m064,IncrementsMutator # missing cause:liveness/resource/harness/untriaged",
+      "private-1/module/suite2-timeouts.csv: example.one.p08.C021,m064,RemoveConditionalMutator_ORDER_IF # missing cause:liveness/resource/harness/untriaged",
+      "private-1/module/suite2-timeouts.csv: example.one.p08.C021,m064,MathMutator # missing cause:liveness/resource/harness/untriaged",
+      "private-1/module/suite2-timeouts.csv: example.one.p02.C010,m018,IncrementsMutator # missing cause:liveness/resource/harness/untriaged",
+      "private-1/module/suite2-timeouts.csv: example.one.p10.C029,m063,RemoveConditionalMutator_EQUAL_ELSE # missing cause:liveness/resource/harness/untriaged",
+      "private-1/module/suite2-timeouts.csv: example.one.p10.C029,m063,VoidMethodCallMutator # missing cause:liveness/resource/harness/untriaged",
+      "private-1/module/suite2-timeouts.csv: example.one.p10.C028,m063,VoidMethodCallMutator # missing cause:liveness/resource/harness/untriaged",
+      "private-1/module/suite2-timeouts.csv: example.one.p11.C030,m071,VoidMethodCallMutator # missing cause:liveness/resource/harness/untriaged",
+      "private-1/module/suite2-timeouts.csv: example.one.p11.C030,m024,RemoveConditionalMutator_EQUAL_ELSE # missing cause:liveness/resource/harness/untriaged",
+      "private-1/module/suite2-timeouts.csv: example.one.p11.C030,m024,VoidMethodCallMutator # missing cause:liveness/resource/harness/untriaged",
+      "private-1/module/suite3-timeouts.csv: example.one.p12.C031,m075,RemoveConditionalMutator_EQUAL_IF # missing cause:liveness/resource/harness/untriaged",
+      "private-1/module/suite4-timeouts.csv: example.one.p12.C035,m103,RemoveConditionalMutator_EQUAL_ELSE # missing cause:liveness/resource/harness/untriaged",
+      "private-1/module/suite4-timeouts.csv: example.one.p12.C034,m024,VoidMethodCallMutator # missing cause:liveness/resource/harness/untriaged",
     )
 
     fun corpusFiles(suffix: String): List<File> = corpusRoot.walkTopDown()
@@ -185,7 +189,8 @@ class GoldenFleetTest {
   @Test
   fun `the manifest exactly describes the corpus inventory`() {
     val malformedEntries = manifestEntries.filter {
-      it.repo.isBlank() || it.modulePath.isBlank() || !it.commit.matches(Regex("[0-9a-f]{40}"))
+      it.repo.isBlank() || it.modulePath.isBlank() ||
+          !(it.commit.matches(Regex("[0-9a-f]{40}")) || it.repo.startsWith("private-") && it.commit == "redacted")
     }
     assertEquals(emptyList<ManifestEntry>(), malformedEntries, "malformed golden-fleet manifest row(s)")
     assertEquals(

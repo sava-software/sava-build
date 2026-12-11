@@ -46,7 +46,7 @@ that the old word "hang" had hidden:
   certifying timeout evidence; the right disposition is to repair/isolate the
   harness and remove them from the audited set only after repeated fresh history-free
   observations under the relevant load.
-- An idl-src-gen mutant deleted a guard and blocked on an external pipe read. Its
+- A mutant in one consumer deleted a guard and blocked on an external pipe read. Its
   fixture's child process exits after 30 seconds solely so a broken test cannot
   wedge forever. That emergency event does not give the mutated path its own
   completion guarantee, so the row remains liveness and the fixture bound belongs
@@ -91,7 +91,7 @@ cause taxonomy invited the reviewer to classify what was actually broken harness
 timing.
 
 Changing only the fixture bound from five seconds to one second changed an isolated
-`KaminoCacheImpl` observation from 185 KILLED / 21 TIMED_OUT to 203 KILLED / 3
+observation of one cache class from 185 KILLED / 21 TIMED_OUT to 203 KILLED / 3
 TIMED_OUT, while its 40 SURVIVED and 6 NO_COVERAGE mutants stayed identical. Across
 the loaded suite the timeout count fell from 134 to roughly 99. The suite-wide number
 is the honest operational result; the isolated result identifies the mechanism but
@@ -875,8 +875,8 @@ The harness *had* the flood defense — a held reference to the JUL logger for
 the parser class, level OFF, exactly as documented — and it silenced
 nothing, because the parser's ERROR calls go through a `System.Logger` field
 it inherits from an interface, so the logger's name is the *interface's*
-fully-qualified name. JUL's formatter prints the source class and method
-(`AnchorProgramDefinition parseIDL`), so the flood itself displayed the name
+fully-qualified name. JUL's formatter prints the source class and method, so
+the flood itself displayed the name
 the silence was keyed to; every eyeball check confirmed the wrong belief.
 The second unsilenced logger (a named-type parser with its own ERROR spray)
 was found the same minute, once the first lie was visible.
@@ -909,7 +909,7 @@ clean are dump-on-death, not findings*.
 
 ## The memoizing factory that could not be killed
 
-A vault-statistics service had a family of `UnsupportedReason` factories that
+A vault-statistics service had a family of factories that
 memoize by public key: `computeIfAbsent(key, k -> new Reason(k, "..."))` over a
 static `ConcurrentHashMap`. Fifteen mutants sat in those factories. Every
 attempt to kill them failed, and each one read as a textbook equivalent — the
@@ -1601,7 +1601,7 @@ mutant or the machine*; *do not turn correlation into an automatic retry*.
 
 ## The minion PIT never heard from
 
-Vault-stat-service's gate at its 21.8.8 adoption returned `RUN_ERROR` for three mutants
+One consumer's gate at its 21.8.8 adoption returned `RUN_ERROR` for three mutants
 in two suites, each with PIT's `Minion did not start or died during analysis`, and the
 refusal measured a one-minute load average of 165 on ten CPUs. All three had been killed
 three days earlier. Reruns of the two suites were clean at load 104 and 76, and four verbose runs
@@ -1789,7 +1789,7 @@ compatibility protects records that exist, not hypothetical formats that never s
 
 ## The leaked runner that manufactured a survivor
 
-GLAM's `KaminoCacheImpl.run` had a `VoidMethodCallMutator` that removed one
+A cache refresher's `run` in one consumer had a `VoidMethodCallMutator` that removed one
 `System.Logger.log` call. PIT 1.25.9 reported it `SURVIVED` with one test run, while
 PIT's HTML **Covering tests** list named a polling test that already asserted the full
 rendered message. Generating PIT's exact mutant bytes and running that test normally
@@ -2054,8 +2054,8 @@ the operator console*.
 
 ## The gate that ran on every amend
 
-In idl-src-gen, from 2026-09-26 to 09-30, the Gradle daemon logs record at least 154
-full PIT suite executions — 111 of them the three-minute `jsonParse` — for 73 commits
+In one consumer, from 2026-09-26 to 09-30, the Gradle daemon logs record at least 154
+full PIT suite executions — 111 of them one three-minute suite — for 73 commits
 and 12 pushes, about five hours of mutation testing; one push of six commits had about
 95 runs behind it. Three things drove it. A local rule attached evidence to every change:
 "one fresh, unscoped `pitest<Suite> -PnoMutationHistory` per owed suite on the final
@@ -2066,8 +2066,8 @@ each review round's corrections amended the commit, made the report stale, and o
 runs again. Fuzzing, by contrast, was already a release-checklist campaign run once from
 a detached worktree.
 
-The last amend of that series changed two comments in `Entrypoint.java` and
-`DeleteGuard.java` without moving a line, one hand-edited `# line` tag and two Markdown
+The last amend of that series changed two comments in two source files
+without moving a line, one hand-edited `# line` tag and two Markdown
 files. The tag edit (`# line 1487 -> 1473`) read the template's "tags are review
 metadata" as licence; the writers refresh a tag from a fresh report, and a hand-written
 one asserts a line no run observed. Every class file was byte-identical before and after, and the evidence manifest
@@ -2142,7 +2142,7 @@ key*; *a pairing rule's objective applies to every row it pairs, or a pre-pass d
 
 ## The registry that was a journal
 
-vault-stat-service's `config/pitest/README.md` grew, from its first pass on 2026-07-24 to
+One consumer's `config/pitest/README.md` grew, from its first pass on 2026-07-24 to
 2026-10-02, into a dated journal of 3,469 lines over 414 accepted rows: each gate appended
 a section with the pass's counts, the writer tasks it ran, the rows it pruned and the
 mutants it killed, under the acceptance arguments of the pass before. The questions a

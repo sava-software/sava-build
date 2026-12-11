@@ -284,8 +284,8 @@ in the second (its row below says how).
 The hardening plugin is not restricted to Sava package names. Any Java project can
 register its own production namespaces, mutation suites, exclusions, and fuzz targets.
 The ArcMutate certificate committed at this repository's root is optional and applies
-only to eligible public `software.sava.*` projects—not GLAM, private `idl-src-gen`, or
-unrelated adopters. It is not packaged into the plugin or copied into consumers. An
+only to eligible public `software.sava.*` projects—not GLAM, a private `software.sava`
+repository, or unrelated adopters. It is not packaged into the plugin or copied into consumers. An
 eligible repository normally activates it by deliberately placing the certificate at
 that repository's root; a project-directory certificate can instead activate one module,
 with the nearest ancestry certificate becoming effective. Every other adopter uses the
@@ -682,7 +682,7 @@ The policy trusts, and nothing else:
   `trusted-artifacts` exemptions.
 
 Start a repository from the keys this repository and the adopted consumers trust (sava, ravina,
-idl-clients, idl-src-gen), never from a bulk copy of a policy, since every graph differs: ArcMutate appears only where
+idl-clients), never from a bulk copy of a policy, since every graph differs: ArcMutate appears only where
 `arcmutate-licence.txt` exists, and a cold cache fetches BOM and parent POMs a warm one has.
 Trim per rule, not per key: a key the graph meets keeps only the scopes the graph resolves
 (a write run from an empty `<trusted-keys/>` with the fleet's keyring names them), a key the

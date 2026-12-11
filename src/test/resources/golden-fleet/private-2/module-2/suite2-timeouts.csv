@@ -1,0 +1,6 @@
+# Audited timeout-detected mutants for the suite2 suite (HARDENING.md, the
+# audited-set bullet). One line-less class,method,mutator key per row — the
+# verify warns on any timed-out mutant outside this set, and on members whose
+# structural cause is missing from README.md. Lines ride in '#' comments only:
+# a new timeout in an already-audited method+mutator draws no warning.
+example.two.p03.C012,m028,RemoveConditionalMutator_EQUAL_ELSE # line 121

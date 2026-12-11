@@ -50,7 +50,7 @@ internal object BaselineEngine {
    * without a line before a tagged one.
    * Squared rather than absolute: when every sibling moved by the same amount, every pairing
    * has the same absolute total and only the tie-break would decide, while the squared total
-   * is smallest for the pairing that keeps the recorded order (idl-src-gen f8df935a3 crossed
+   * is smallest for the pairing that keeps the recorded order (one consumer's baseline crossed
    * two labels under an absolute cost). An exact line match is evidence, not identity: it
    * wins whenever the rest of the key agrees, and loses when the key moved by one shift and
    * an old anchor merely coincides with another sibling's new line (sava 2026-10-29, the ws

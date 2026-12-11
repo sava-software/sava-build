@@ -2,5 +2,4 @@
 # HARDENING.md, the audited-set bullet). Structural cause per member: README.md,
 # "Timed-out mutants". A timeout outside this set is a reviewer-stop: identify
 # the structural cause, write it in the README, then admit the row.
-systems.glam.services.vault.stats.value.GlamVaultExecutorImpl,     refreshStateContext, RemoveConditionalMutator_EQUAL_ELSE # line 248
-systems.glam.services.vault.stats.value.GlamStateContextCacheImpl, run,                 VoidMethodCallMutator               # line 136
+example.one.p12.C031, m075, RemoveConditionalMutator_EQUAL_IF # line 1442 (pre-harness 1404); the recorded KILLED<->TIMED_OUT converge oscillation

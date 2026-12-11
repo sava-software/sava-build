@@ -1,4 +1,5 @@
-# Local fuzz roster: every known Java repo consuming sava-build's hardening plugin.
+# Local fuzz roster: every known public Java repo consuming sava-build's hardening plugin
+# (a private one stays out of this file: see HARDENING.md, adoption step 8).
 # `tools/local-fuzz.sh` uses locally available sibling checkouts in ordinary mode;
 # its explicit `--release` experiment requires every entry and a clean checkout at
 # the declared GitHub remote, then writes an immutable SHA-bound run bundle.
@@ -8,9 +9,7 @@ sava-software/sava
 sava-software/ravina
 sava-software/json-iterator
 sava-software/http-servers
-sava-software/idl-src-gen
 sava-software/incident-client
 sava-software/idl-clients
 glamsystems/ix-mapper-java
 glamsystems/glam-sdk-java
-glamsystems/vault-stat-service

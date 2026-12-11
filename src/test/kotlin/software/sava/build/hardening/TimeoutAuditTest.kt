@@ -692,7 +692,7 @@ class TimeoutAuditTest {
     assertEquals(
       members.toList(),
       TimeoutAudit.undocumentedCauses(members) {
-        "`Notifier.queueResponse`: drains the queue.\n\nRerun the suite to see it."
+        "`Notifier.enqueue`: drains the queue.\n\nRerun the suite to see it."
       }
     )
     assertEquals(
@@ -700,7 +700,7 @@ class TimeoutAuditTest {
       TimeoutAudit.undocumentedCauses(members) {
         // class and method both present, but under different headings — the class
         // mention belongs to another member's section, the whole-file leak in small
-        "## Notifier queueing\n`Notifier.queueResponse`: drains the queue.\n\n" +
+        "## Notifier queueing\n`Notifier.enqueue`: drains the queue.\n\n" +
             "## Scheduling\nThe run loop parks forever."
       }
     )

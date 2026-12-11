@@ -1,0 +1,16 @@
+# Audited timed-out mutants — line-less `class,method,mutator` keys (sava-build
+# HARDENING.md, the audited-set bullet). Structural cause per member: README.md,
+# "Timed-out mutants". A timeout outside this set is a reviewer-stop: identify
+# the structural cause, write it in the README, then admit the row.
+example.one.p09.C023, m065, RemoveConditionalMutator_EQUAL_IF   # line 108
+example.one.p09.C023, m065, RemoveConditionalMutator_EQUAL_ELSE # line 116
+example.one.p08.C021, m064, IncrementsMutator                   # line 107
+example.one.p08.C021, m064, RemoveConditionalMutator_ORDER_IF   # line 107
+example.one.p08.C021, m064, MathMutator                         # line 114 — the recorded benign KILLED<->TIMED_OUT flapper
+example.one.p02.C010, m018, IncrementsMutator                   # lines 70, 81
+example.one.p10.C029, m063, RemoveConditionalMutator_EQUAL_ELSE # line 52
+example.one.p10.C029, m063, VoidMethodCallMutator               # lines 53, 62
+example.one.p10.C028, m063, VoidMethodCallMutator               # line 107
+example.one.p11.C030, m071, VoidMethodCallMutator               # line 45
+example.one.p11.C030, m024, RemoveConditionalMutator_EQUAL_ELSE # lines 53, 57
+example.one.p11.C030, m024, VoidMethodCallMutator               # lines 55, 58
