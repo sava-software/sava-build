@@ -85,9 +85,7 @@ rootProject.pluginManager.apply(HardeningCertificationRootPlugin::class.java)
 // one plain classpath root per tool, without module-info: 'compileForPitest' at
 // 'hardening.mutationBytecodeRelease' into 'build/mutation-classes', and 'compileForFuzz'
 // at 'hardening.bytecodeRelease' into 'build/fuzz-classes'. The releases exist to be
-// lowered when a tool's bundled ASM lags the toolchain's class-file version. PIT silently
-// discards classpath roots whose path contains the string "pitest" — never rename its
-// directory to anything containing it.
+// lowered when a tool's bundled ASM lags the toolchain's class-file version.
 
 // Default tool versions come from gradle/libs.versions.toml via the generated
 // HardeningToolDefaults, so Dependabot can keep them current.
