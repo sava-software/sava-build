@@ -2263,10 +2263,15 @@ log format *(casebook: the silence that named the wrong logger)*.
 frozen, not finished.** Each installed fuzz task writes byte-exact, separate child
 streams to a fresh
 `build/reports/fuzz/<target>/attempt-<unique>/{jazzer.stdout,jazzer.stderr}.log`
-directory and retains partial logs on failure. Under that trusted Gradle build-output
-directory, `Files.createTempDirectory` allocates each attempt and create-new, no-follow
-opens keep stdout and stderr separate without deleting or truncating a prior or concurrent
-run. This is diagnostic retention, not a hostile-filesystem security boundary. A
+directory and retains partial logs on failure. A run starts by removing what its own task
+wrote in earlier attempt directories that no running task holds: the logs, the record and
+the lock of each attempt whose `attempt.owner` names the task's project directory, its task
+path and that directory's path, and the directory itself once it is empty. Anything else in
+the log directory stays as it is, and an attempt from an earlier plugin version carries no
+record, so it stays until the build directory is cleaned. Nothing reads a raw log after its run,
+and a target that logs a warning per input can leave tens of gigabytes a run. This is
+diagnostic output under a trusted Gradle build-output directory, not a hostile-filesystem
+security boundary. A
 retained-log I/O failure is
 remembered while the child pipe keeps draining, then fails the task instead of allowing a
 successful receipt to advertise a partial file. SHA-256 and byte counts are accumulated

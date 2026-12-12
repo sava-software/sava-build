@@ -28,11 +28,16 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import java.nio.channels.OverlappingFileLockException
 import java.nio.charset.Charset
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.FileVisitResult
+import java.nio.file.DirectoryNotEmptyException
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.StandardCopyOption
@@ -112,6 +117,9 @@ abstract class FuzzRunTask : JavaExec() {
   @Internal
   abstract override fun getJavaLauncher(): Property<JavaLauncher>
 
+  /** Tells this task's raw-log attempts from those of a same-named target of another project or build. */
+  private val logOwner = "${project.projectDir.absolutePath}\n$path"
+
   init {
     // Keep the execution guarantee next to the JavaExec type so future registration
     // paths cannot accidentally restore Gradle output reuse.
@@ -163,12 +171,38 @@ abstract class FuzzRunTask : JavaExec() {
       seed = seedCorpus.orNull?.asFile,
     )
     val target = targetName.get()
-    val logs = prepareFuzzAttemptLogs(logDirectory.get().asFile) { logPath, bytes ->
+    val logs = prepareFuzzAttemptLogs(
+      logDirectory.get().asFile,
+      owner = logOwner,
+      onUnremovedAttempts = { unremoved ->
+        logger.warn(
+          "$path: fuzz '$target' could not remove earlier raw-log attempt(s), left in place: " +
+            unremoved.joinToString { (attempt, failure) -> "$attempt (${failure.message})" },
+        )
+      },
+    ) { logPath, bytes ->
       logger.warn(
         "$path: fuzz '$target' retained raw log $logPath reached 1 GiB at $bytes bytes; " +
           "retaining the full stream.",
       )
     }
+    try {
+      executeWithLogs(session, projectPath, aggregateCampaign, budget, target, logs)
+    } catch (failure: Throwable) {
+      closeSuppressing({ logs.releaseLock() }, failure)
+      throw failure
+    }
+    logs.releaseLock()
+  }
+
+  private fun executeWithLogs(
+    session: HardeningFuzzSession,
+    projectPath: String,
+    aggregateCampaign: Boolean,
+    budget: Int,
+    target: String,
+    logs: FuzzAttemptLogs,
+  ) {
     val configuredStandardOutput: OutputStream? = getStandardOutput()
     val configuredErrorOutput: OutputStream? = getErrorOutput()
     val originalStandardOutput = configuredStandardOutput ?: System.out
@@ -1043,38 +1077,55 @@ internal class FuzzLogEvidenceOutputStream(
   }
 }
 
-internal data class FuzzAttemptLogs(
+internal class FuzzAttemptLogs(
   val attemptDirectory: File,
   val standardOutput: File,
   val errorOutput: File,
   val standardSink: FuzzLogEvidenceOutputStream,
   val errorSink: FuzzLogEvidenceOutputStream,
+  private val lockChannel: FileChannel,
 ) {
   fun capturedEvidence(): FuzzCapturedLogs = FuzzCapturedLogs(
     standardLog = standardSink.capturedLog(),
     errorLog = errorSink.capturedLog(),
   )
+
+  fun releaseLock() {
+    lockChannel.close()
+  }
 }
 
 internal fun prepareFuzzAttemptLogs(
   rawDirectory: File,
+  owner: String,
+  onUnremovedAttempts: (List<Pair<Path, Exception>>) -> Unit = {},
   onLargeLog: (String, Long) -> Unit = { _, _ -> },
 ): FuzzAttemptLogs {
   val targetDirectory = rawDirectory.toPath().toAbsolutePath().normalize()
   Files.createDirectories(targetDirectory)
-  val attemptDirectory = Files.createTempDirectory(targetDirectory, "attempt-")
+  // Before this run's own attempt exists: probing a lock file this JVM holds and closing
+  // the probe would drop the process's fcntl lock on it. That is also why the sweep opens
+  // the lock of no other owner's attempt: that owner may be running in this JVM.
+  removeEarlierFuzzAttempts(targetDirectory, owner)
+    .takeIf { it.isNotEmpty() }?.let(onUnremovedAttempts)
+  val (attemptDirectory, lockChannel) = createLockedFuzzAttempt(targetDirectory, owner)
   val standardPath = attemptDirectory.resolve(FUZZ_STANDARD_OUTPUT_LOG)
   val errorPath = attemptDirectory.resolve(FUZZ_ERROR_OUTPUT_LOG)
-  val standardSink = FuzzLogEvidenceOutputStream(
-    standardPath.toString(),
-    Files.newOutputStream(
-      standardPath,
-      StandardOpenOption.CREATE_NEW,
-      StandardOpenOption.WRITE,
-      LinkOption.NOFOLLOW_LINKS,
-    ),
-    onLargeLog = onLargeLog,
-  )
+  val standardSink = try {
+    FuzzLogEvidenceOutputStream(
+      standardPath.toString(),
+      Files.newOutputStream(
+        standardPath,
+        StandardOpenOption.CREATE_NEW,
+        StandardOpenOption.WRITE,
+        LinkOption.NOFOLLOW_LINKS,
+      ),
+      onLargeLog = onLargeLog,
+    )
+  } catch (failure: Throwable) {
+    closeSuppressing(lockChannel, failure)
+    throw failure
+  }
   val errorSink = try {
     FuzzLogEvidenceOutputStream(
       errorPath.toString(),
@@ -1087,11 +1138,8 @@ internal fun prepareFuzzAttemptLogs(
       onLargeLog = onLargeLog,
     )
   } catch (failure: Throwable) {
-    try {
-      standardSink.close()
-    } catch (closeFailure: Throwable) {
-      failure.addSuppressed(closeFailure)
-    }
+    closeSuppressing(standardSink, failure)
+    closeSuppressing(lockChannel, failure)
     throw failure
   }
   return FuzzAttemptLogs(
@@ -1100,9 +1148,126 @@ internal fun prepareFuzzAttemptLogs(
     errorOutput = errorPath.toFile(),
     standardSink = standardSink,
     errorSink = errorSink,
+    lockChannel = lockChannel,
   )
 }
 
+private fun closeSuppressing(closeable: AutoCloseable, failure: Throwable) {
+  try {
+    closeable.close()
+  } catch (closeFailure: Throwable) {
+    failure.addSuppressed(closeFailure)
+  }
+}
+
+private fun createLockedFuzzAttempt(targetDirectory: Path, owner: String): Pair<Path, FileChannel> {
+  val attempt = Files.createTempDirectory(targetDirectory, FUZZ_ATTEMPT_PREFIX)
+  val lockChannel = FileChannel.open(
+    attempt.resolve(FUZZ_ATTEMPT_LOCK),
+    StandardOpenOption.CREATE_NEW,
+    StandardOpenOption.WRITE,
+    LinkOption.NOFOLLOW_LINKS,
+  )
+  try {
+    // Without its lock an attempt gets no record, so no sweep ever removes it: a filesystem
+    // that refuses locks runs as before the lock existed.
+    val locked = try {
+      lockChannel.tryLock() != null
+    } catch (_: IOException) {
+      false
+    }
+    if (!locked) return attempt to lockChannel
+    // The record comes last, so a sweep that finds it finds the lock already held.
+    val pending = attempt.resolve(FUZZ_ATTEMPT_OWNER_PENDING)
+    Files.write(
+      pending,
+      fuzzAttemptOwnerRecord(owner, attempt),
+      StandardOpenOption.CREATE_NEW,
+      StandardOpenOption.WRITE,
+      LinkOption.NOFOLLOW_LINKS,
+    )
+    Files.move(pending, attempt.resolve(FUZZ_ATTEMPT_OWNER), StandardCopyOption.ATOMIC_MOVE)
+    return attempt to lockChannel
+  } catch (failure: Throwable) {
+    closeSuppressing(lockChannel, failure)
+    throw failure
+  }
+}
+
+/** Names the attempt by its path, so a copy or a renamed attempt matches no run's record. */
+private fun fuzzAttemptOwnerRecord(owner: String, attempt: Path): ByteArray =
+  "$owner\n${attempt.toAbsolutePath().normalize()}".toByteArray(Charsets.UTF_8)
+
+/** Removes the attempts a run of [owner] wrote and no longer holds, and nothing else. */
+internal fun removeEarlierFuzzAttempts(targetDirectory: Path, owner: String): List<Pair<Path, Exception>> {
+  val candidates = try {
+    Files.newDirectoryStream(targetDirectory, "$FUZZ_ATTEMPT_PREFIX*").use { it.toList() }
+  } catch (failure: Exception) {
+    return listOf(targetDirectory to failure)
+  }
+  val unremoved = mutableListOf<Pair<Path, Exception>>()
+  candidates
+    .filter { Files.isDirectory(it, LinkOption.NOFOLLOW_LINKS) }
+    .forEach { attempt ->
+      try {
+        removeFuzzAttemptIfOwn(attempt, owner)
+      } catch (failure: Exception) {
+        unremoved += attempt to failure
+      }
+    }
+  return unremoved
+}
+
+/** Deletes the files the task wrote; what else the directory holds stays, with the directory. */
+private fun removeFuzzAttemptIfOwn(attempt: Path, owner: String) {
+  if (!hasFuzzAttemptOwnerRecord(attempt, fuzzAttemptOwnerRecord(owner, attempt))) return
+  val lock = attempt.resolve(FUZZ_ATTEMPT_LOCK)
+  if (!Files.isRegularFile(lock, LinkOption.NOFOLLOW_LINKS)) return
+  val lockChannel = try {
+    FileChannel.open(lock, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)
+  } catch (_: NoSuchFileException) {
+    return
+  }
+  lockChannel.use { channel ->
+    val held = try {
+      channel.tryLock() == null
+    } catch (_: OverlappingFileLockException) {
+      true
+    } catch (_: IOException) {
+      true
+    }
+    if (held) return
+    // The logs go first, so an attempt this leaves half removed still has its record and lock.
+    FUZZ_ATTEMPT_FILES.map(attempt::resolve)
+      .filter { Files.isRegularFile(it, LinkOption.NOFOLLOW_LINKS) }
+      .forEach(Files::deleteIfExists)
+  }
+  try {
+    Files.deleteIfExists(attempt)
+  } catch (_: DirectoryNotEmptyException) {
+  }
+}
+
+private fun hasFuzzAttemptOwnerRecord(attempt: Path, expected: ByteArray): Boolean {
+  val record = attempt.resolve(FUZZ_ATTEMPT_OWNER)
+  if (!Files.isRegularFile(record, LinkOption.NOFOLLOW_LINKS)) return false
+  val buffer = ByteBuffer.allocate(expected.size + 1)
+  try {
+    Files.newByteChannel(record, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS).use { channel ->
+      while (buffer.hasRemaining() && channel.read(buffer) >= 0) Unit
+    }
+  } catch (_: IOException) {
+    return false
+  }
+  return buffer.position() == expected.size && buffer.array().copyOf(expected.size).contentEquals(expected)
+}
+
+private const val FUZZ_ATTEMPT_PREFIX = "attempt-"
+internal const val FUZZ_ATTEMPT_LOCK = "attempt.lock"
+internal const val FUZZ_ATTEMPT_OWNER = "attempt.owner"
+private const val FUZZ_ATTEMPT_OWNER_PENDING = "attempt.owner.pending"
+private val FUZZ_ATTEMPT_FILES =
+  listOf(FUZZ_STANDARD_OUTPUT_LOG, FUZZ_ERROR_OUTPUT_LOG, FUZZ_ATTEMPT_OWNER, FUZZ_ATTEMPT_LOCK)
 private const val FUZZ_STANDARD_OUTPUT_LOG = "jazzer.stdout.log"
 private const val FUZZ_ERROR_OUTPUT_LOG = "jazzer.stderr.log"
 internal const val FUZZ_LARGE_LOG_ADVISORY_BYTES = 1L shl 30

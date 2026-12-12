@@ -2,10 +2,14 @@ import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assumptions.assumeFalse
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import software.sava.build.hardening.PitestEvidence
+import software.sava.build.hardening.task.FUZZ_ATTEMPT_LOCK
 import java.io.File
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
 
 /** Fuzz execution receipts, corpus adoption, and build-wide execution slots. */
 class HardeningToolFuzzExecFunctionalTest : HardeningToolExecFixture() {
@@ -43,15 +47,37 @@ class HardeningToolFuzzExecFunctionalTest : HardeningToolExecFixture() {
     val second = runner("fuzzPlain", "-PmaxFuzzTime=1").build()
     assertTrue(second.output.contains("Configuration cache entry reused."), second.output)
     assertTrue(second.output.contains("fixture fuzz executed"), second.output)
-    val attempts = fuzzAttemptDirectories("plain")
-    assertEquals(2, attempts.size, "each invocation must retain its own raw-log attempt")
-    val secondAttempt = attempts.single { it != firstAttempt }
+    val secondAttempt = fuzzAttemptDirectories("plain").single()
+    assertFalse(firstAttempt.exists(), "a run must remove its target's earlier attempt")
     val secondStdout = secondAttempt.resolve("jazzer.stdout.log")
     val secondStderr = secondAttempt.resolve("jazzer.stderr.log")
-    assertTrue(stdoutLog.readText().contains("stale stdout bytes"), stdoutLog.readText())
-    assertTrue(stderrLog.readText().contains("stale stderr bytes"), stderrLog.readText())
+    assertTrue(secondStdout.readText().contains("fixture fuzz executed"), secondStdout.readText())
     assertFalse(secondStdout.readText().contains("stale stdout bytes"), secondStdout.readText())
     assertFalse(secondStderr.readText().contains("stale stderr bytes"), secondStderr.readText())
+  }
+
+  @Test
+  fun `a fuzz run leaves its target's attempt whose lock another process holds`() {
+    // At the base every attempt stays.
+    writeFixture()
+    runner("fuzzPlain", "-PmaxFuzzTime=1").build()
+    val held = fuzzAttemptDirectories("plain").single()
+    val heldLog = held.resolve("jazzer.stdout.log").readText()
+
+    val result = FileChannel.open(held.resolve(FUZZ_ATTEMPT_LOCK).toPath(), StandardOpenOption.WRITE).use { channel ->
+      channel.lock().use { runner("fuzzPlain", "-PmaxFuzzTime=1").build() }
+    }
+
+    assertTrue(result.output.contains("fixture fuzz executed"), result.output)
+    assertFalse(result.output.contains("could not remove earlier raw-log attempt(s)"), result.output)
+    assertEquals(heldLog, held.resolve("jazzer.stdout.log").readText())
+    val attempts = fuzzAttemptDirectories("plain")
+    assertEquals(2, attempts.size, attempts.toString())
+    val newAttempt = attempts.single { it != held }
+    assertTrue(
+      newAttempt.resolve("jazzer.stdout.log").readText().contains("fixture fuzz executed"),
+      newAttempt.resolve("jazzer.stdout.log").readText(),
+    )
   }
 
   @Test
@@ -151,6 +177,7 @@ class HardeningToolFuzzExecFunctionalTest : HardeningToolExecFixture() {
     }
     File(fixtureDir, "fake-fuzz-mode.txt").writeText("change-fuzz-source\n")
     val statusBefore = git("status", "--porcelain=v1", "--untracked-files=all")
+    val attemptsBefore = listOf("codec", "hollow", "plain").flatMap(::fuzzAttemptDirectories)
 
     val failed = runner("fuzzAll", "-PmaxFuzzTime=1").buildAndFail()
 
@@ -164,7 +191,15 @@ class HardeningToolFuzzExecFunctionalTest : HardeningToolExecFixture() {
         running.readText().contains("fuzz source identity changed"),
       "a failed target left the campaign state active:\n${running.readText()}",
     )
-    assertTrue(listOf("codec", "hollow", "plain").any { fuzzAttemptDirectories(it).size >= 2 })
+    val attemptsAfter = listOf("codec", "hollow", "plain").map { fuzzAttemptDirectories(it).single() }
+    val failedRunAttempts = attemptsAfter - attemptsBefore.toSet()
+    assertTrue(failedRunAttempts.isNotEmpty(), "the failed campaign wrote no attempt")
+    failedRunAttempts.forEach { attempt ->
+      assertTrue(
+        attempt.resolve("jazzer.stdout.log").readText().contains("fixture fuzz executed"),
+        "a failed run must keep its own logs: $attempt",
+      )
+    }
     assertEquals(statusBefore, git("status", "--porcelain=v1", "--untracked-files=all"))
   }
 
@@ -1385,6 +1420,300 @@ class HardeningToolFuzzExecFunctionalTest : HardeningToolExecFixture() {
       assertEquals(lower.home.canonicalPath, launchedJavaHome(run.output, "fuzz"), run.output)
       assertEquals(staticJazzerJvmArguments, launchedJvmArguments(run.output, "fuzz"), run.output)
     }
+  }
+
+  private fun writeCaseAliasFixture() {
+    writeFixture(
+      buildTail = """
+        hardening {
+          fuzz.register("jsonRpc") { targetClass = "com.example.PlainFuzz" }
+          fuzz.register("jsonRPC") { targetClass = "com.example.PlainFuzz" }
+        }
+        listOf("fuzzJsonRpc", "fuzzJsonRPC").forEach { name ->
+          tasks.named<JavaExec>(name) {
+            mainClass = "com.example.FakeFuzz"
+            classpath = files(layout.buildDirectory.dir("fuzz-classes"))
+            jvmArgs = listOf<String>()
+          }
+        }
+      """.trimIndent(),
+    )
+  }
+
+  private fun fixtureFoldsCase(): Boolean {
+    val probe = File(fixtureDir, "case-probe").apply { mkdirs() }
+    return File(fixtureDir, "CASE-PROBE").isDirectory.also { probe.delete() }
+  }
+
+  @Test
+  fun `targets whose names differ only in case both run and keep their latest attempt where the filesystem folds case`() {
+    // At the base both run and every attempt stays.
+    assumeTrue(fixtureFoldsCase(), "the fixture's filesystem tells case apart")
+    writeCaseAliasFixture()
+
+    runner("fuzzJsonRpc", "-PmaxFuzzTime=1").build()
+    val firstAttempt = fuzzAttemptDirectories("jsonRpc").single()
+    runner("fuzzJsonRPC", "-PmaxFuzzTime=1").build()
+    val otherAttempt = (fuzzAttemptDirectories("jsonRpc") - firstAttempt).single()
+    val otherLog = otherAttempt.resolve("jazzer.stdout.log").readText()
+    runner("fuzzJsonRpc", "-PmaxFuzzTime=1").build()
+
+    val attempts = fuzzAttemptDirectories("jsonRpc")
+    assertEquals(2, attempts.size, attempts.toString())
+    assertTrue(otherAttempt in attempts, "the other target's attempt was removed")
+    assertFalse(firstAttempt in attempts, "the target's earlier attempt stayed")
+    assertEquals(otherLog, otherAttempt.resolve("jazzer.stdout.log").readText())
+  }
+
+  @Test
+  fun `targets whose names differ only in case keep separate logs where the filesystem tells case apart`() {
+    // At the base both run and every attempt stays.
+    assumeFalse(fixtureFoldsCase(), "the fixture's filesystem folds case")
+    writeCaseAliasFixture()
+
+    runner("fuzzJsonRpc", "-PmaxFuzzTime=1").build()
+    val firstAttempt = fuzzAttemptDirectories("jsonRpc").single()
+    val firstLog = firstAttempt.resolve("jazzer.stdout.log").readText()
+    runner("fuzzJsonRPC", "-PmaxFuzzTime=1").build()
+
+    val secondLog = fuzzAttemptDirectories("jsonRPC").single().resolve("jazzer.stdout.log").readText()
+    assertTrue(secondLog.contains("fixture fuzz executed"), secondLog)
+    assertEquals(listOf(firstAttempt), fuzzAttemptDirectories("jsonRpc"))
+    assertEquals(firstLog, firstAttempt.resolve("jazzer.stdout.log").readText())
+  }
+
+  private fun attemptsIn(directory: File): List<File> =
+    directory.listFiles().orEmpty().filter { it.isDirectory && it.name.startsWith("attempt-") }.sortedBy { it.name }
+
+  /** The fake prints a different execution count for each target: plain 303, codec 101, hollow 202. */
+  private fun executionsIn(attempt: File): String? =
+    Regex("Done (\\d+) runs").find(attempt.resolve("jazzer.stderr.log").readText())?.groupValues?.get(1)
+
+  private fun logDirectoryTail(directory: String, vararg tasks: String) = """
+    listOf(${tasks.joinToString { "\"$it\"" }}).forEach { name ->
+      tasks.named<software.sava.build.hardening.task.FuzzRunTask>(name) { logDirectory = file("$directory") }
+    }
+  """.trimIndent()
+
+  @Test
+  fun `targets sharing a custom log directory each keep their latest attempt and remove nothing of the other's`() {
+    // At the base every attempt stays.
+    writeFixture(buildTail = logDirectoryTail("shared-logs", "fuzzPlain", "fuzzCodec"))
+    writeSeedCorpus()
+    val shared = File(fixtureDir, "shared-logs")
+
+    runner("fuzzPlain", "-PmaxFuzzTime=1").build()
+    runner("fuzzCodec", "-PmaxFuzzTime=1").build()
+    val codecAttempt = attemptsIn(shared).single { executionsIn(it) == "101" }
+    val firstPlainAttempt = attemptsIn(shared).single { executionsIn(it) == "303" }
+    runner("fuzzPlain", "-PmaxFuzzTime=1").build()
+
+    val attempts = attemptsIn(shared)
+    assertEquals(listOf("101", "303"), attempts.map(::executionsIn).sortedBy { it }, attempts.toString())
+    assertTrue(codecAttempt in attempts, "the other target's attempt was removed")
+    assertFalse(firstPlainAttempt in attempts, "the target's earlier attempt stayed")
+  }
+
+  @Test
+  fun `a custom log directory reached through a link runs and keeps the target's latest attempt`() {
+    // At the base both attempts stay.
+    val real = File(fixtureDir, "real-logs").apply { mkdirs() }
+    java.nio.file.Files.createSymbolicLink(File(fixtureDir, "linked-logs").toPath(), real.toPath())
+    writeFixture(buildTail = logDirectoryTail("linked-logs", "fuzzPlain"))
+
+    runner("fuzzPlain", "-PmaxFuzzTime=1").build()
+    val first = attemptsIn(real).single()
+    val second = runner("fuzzPlain", "-PmaxFuzzTime=1").build()
+
+    assertTrue(second.output.contains("fixture fuzz executed"), second.output)
+    val latest = attemptsIn(real).single()
+    assertFalse(latest == first, "the earlier attempt stayed")
+    assertEquals("303", executionsIn(latest))
+  }
+
+  @Test
+  fun `a target with a custom log directory keeps its latest attempt there`() {
+    // At the base both attempts stay.
+    writeFixture(buildTail = logDirectoryTail("custom-logs", "fuzzPlain"))
+    val custom = File(fixtureDir, "custom-logs")
+
+    runner("fuzzPlain", "-PmaxFuzzTime=1").build()
+    val first = attemptsIn(custom).single()
+    runner("fuzzPlain", "-PmaxFuzzTime=1").build()
+
+    val latest = attemptsIn(custom).single()
+    assertFalse(latest == first, "the earlier attempt stayed")
+    assertEquals("303", executionsIn(latest))
+  }
+
+  @Test
+  fun `an attempt without an owner record in a custom log directory is left`() {
+    // At the base every attempt stays.
+    writeFixture(buildTail = logDirectoryTail("custom-logs", "fuzzPlain"))
+    val legacy = File(fixtureDir, "custom-logs/attempt-legacy").apply { mkdirs() }
+    legacy.resolve("jazzer.stdout.log").writeText("legacy stdout\n")
+
+    runner("fuzzPlain", "-PmaxFuzzTime=1").build()
+
+    assertEquals("legacy stdout\n", legacy.resolve("jazzer.stdout.log").readText())
+    assertEquals(2, attemptsIn(File(fixtureDir, "custom-logs")).size)
+  }
+
+  @Test
+  fun `a target logging into another target's default directory removes nothing of the other's`() {
+    // At the base every attempt stays.
+    writeFixture(buildTail = logDirectoryTail("build/reports/fuzz/plain", "fuzzCodec"))
+    writeSeedCorpus()
+    val plainDirectory = File(fixtureDir, "build/reports/fuzz/plain")
+
+    runner("fuzzPlain", "-PmaxFuzzTime=1").build()
+    val firstPlain = attemptsIn(plainDirectory).single()
+    runner("fuzzCodec", "-PmaxFuzzTime=1").build()
+    val codec = (attemptsIn(plainDirectory) - firstPlain).single()
+    runner("fuzzCodec", "-PmaxFuzzTime=1").build()
+    val latestCodec = (attemptsIn(plainDirectory) - firstPlain).single()
+    runner("fuzzPlain", "-PmaxFuzzTime=1").build()
+
+    val attempts = attemptsIn(plainDirectory)
+    assertFalse(codec in attempts, "the codec target's earlier attempt stayed")
+    assertTrue(latestCodec in attempts, "the plain target removed the codec target's attempt")
+    assertFalse(firstPlain in attempts, "the plain target's earlier attempt stayed")
+    assertEquals(listOf("101", "303"), attempts.map(::executionsIn).sortedBy { it }, attempts.toString())
+  }
+
+  @Test
+  fun `same-named targets of two builds sharing one absolute log directory remove nothing of each other's`() {
+    // At the base every attempt stays. The two builds' task paths are both :fuzzPlain.
+    val shared = File(fixtureDir, "shared-logs")
+    writeFixture(buildTail = logDirectoryTail(shared.absolutePath, "fuzzPlain"))
+    val second = File(fixtureDir, "second").apply { mkdirs() }
+    enableTestKitConfigurationCache(second)
+    listOf("settings.gradle.kts", "build.gradle.kts").forEach { File(fixtureDir, it).copyTo(second.resolve(it)) }
+    File(fixtureDir, "src").copyRecursively(second.resolve("src"))
+
+    runner("fuzzPlain", "-PmaxFuzzTime=1").build()
+    val first = attemptsIn(shared).single()
+    savaBuildRunner(second, "fuzzPlain", "-PmaxFuzzTime=1", "--configuration-cache", "--stacktrace").build()
+    val other = (attemptsIn(shared) - first).single()
+    runner("fuzzPlain", "-PmaxFuzzTime=1").build()
+
+    val attempts = attemptsIn(shared)
+    assertEquals(2, attempts.size, attempts.toString())
+    assertTrue(other in attempts, "the other build's attempt was removed")
+    assertFalse(first in attempts, "this build's earlier attempt stayed")
+  }
+
+  @Test
+  fun `a copy of the target's attempt under another attempt name is left`() {
+    // At the base every attempt stays.
+    writeFixture()
+    runner("fuzzPlain", "-PmaxFuzzTime=1").build()
+    val first = fuzzAttemptDirectories("plain").single()
+    val copy = File(first.parentFile, "attempt-copy")
+    first.copyRecursively(copy)
+    val copiedLog = copy.resolve("jazzer.stdout.log").readText()
+
+    runner("fuzzPlain", "-PmaxFuzzTime=1").build()
+
+    val attempts = fuzzAttemptDirectories("plain")
+    assertEquals(2, attempts.size, attempts.toString())
+    assertFalse(first in attempts, "the target's earlier attempt stayed")
+    assertEquals(copiedLog, copy.resolve("jazzer.stdout.log").readText())
+  }
+
+  @Test
+  fun `the target's attempt holding a file the plugin did not write keeps that file and loses its logs`() {
+    // At the base every attempt stays.
+    writeFixture()
+    runner("fuzzPlain", "-PmaxFuzzTime=1").build()
+    val first = fuzzAttemptDirectories("plain").single()
+    first.resolve("notes.txt").writeText("notes\n")
+
+    runner("fuzzPlain", "-PmaxFuzzTime=1").build()
+
+    assertEquals(2, fuzzAttemptDirectories("plain").size)
+    assertEquals(listOf("notes.txt"), first.list().orEmpty().toList())
+    assertEquals("notes\n", first.resolve("notes.txt").readText())
+  }
+
+  @Test
+  fun `the target's attempts whose lock entry is a directory or a link are left and the run goes on`() {
+    // At the base every attempt stays.
+    writeFixture()
+    runner("fuzzPlain", "-PmaxFuzzTime=1").build()
+    val directoryLock = fuzzAttemptDirectories("plain").single()
+    directoryLock.resolve(FUZZ_ATTEMPT_LOCK).apply { delete() }.mkdir()
+    runner("fuzzPlain", "-PmaxFuzzTime=1").build()
+    val linkedLock = (fuzzAttemptDirectories("plain") - directoryLock).single()
+    val elsewhere = File(fixtureDir, "lock-elsewhere").apply { writeText("elsewhere\n") }
+    java.nio.file.Files.createSymbolicLink(
+      linkedLock.resolve(FUZZ_ATTEMPT_LOCK).apply { delete() }.toPath(),
+      elsewhere.toPath(),
+    )
+
+    val run = runner("fuzzPlain", "-PmaxFuzzTime=1").build()
+
+    assertTrue(run.output.contains("fixture fuzz executed"), run.output)
+    val attempts = fuzzAttemptDirectories("plain")
+    assertEquals(3, attempts.size, attempts.toString())
+    assertTrue(directoryLock.resolve(FUZZ_ATTEMPT_LOCK).isDirectory)
+    assertTrue(java.nio.file.Files.isSymbolicLink(linkedLock.resolve(FUZZ_ATTEMPT_LOCK).toPath()))
+    assertEquals("elsewhere\n", elsewhere.readText())
+  }
+
+  @Test
+  fun `a fuzz task the consumer registers without evidenceBuildDirectory runs standalone`() {
+    // At the base it runs and keeps every attempt.
+    writeFixture(
+      buildTail = """
+        tasks.register<software.sava.build.hardening.task.FuzzRunTask>("fuzzOwn") {
+          dependsOn("compileForFuzz")
+          targetName = "own"
+          targetClass = "com.example.PlainFuzz"
+          maxFuzzTimeSeconds = 1
+          campaignProjectPath = project.path
+          localCorpus = layout.buildDirectory.dir("own-corpus")
+          logDirectory = layout.buildDirectory.dir("own-logs")
+          mainClass = "com.example.FakeFuzz"
+          classpath = files(layout.buildDirectory.dir("fuzz-classes"))
+          jvmArgs = listOf<String>()
+        }
+      """.trimIndent(),
+    )
+
+    val run = runner("fuzzOwn").build()
+
+    assertTrue(run.output.contains("fixture fuzz executed"), run.output)
+    assertEquals("303", executionsIn(attemptsIn(File(fixtureDir, "build/own-logs")).single()))
+  }
+
+  @Test
+  fun `a target with the default log directory keeps only its latest attempt there`() {
+    // At the base both attempts stay.
+    writeFixture()
+
+    runner("fuzzPlain", "-PmaxFuzzTime=1").build()
+    val first = fuzzAttemptDirectories("plain").single()
+    runner("fuzzPlain", "-PmaxFuzzTime=1").build()
+
+    val latest = fuzzAttemptDirectories("plain").single()
+    assertFalse(latest == first, "the earlier attempt stayed")
+    assertEquals("303", executionsIn(latest))
+  }
+
+  @Test
+  fun `an attempt without an owner record in the default log directory is left`() {
+    // At the base every attempt stays.
+    writeFixture()
+    val legacy = File(fixtureDir, "build/reports/fuzz/plain/attempt-legacy").apply { mkdirs() }
+    legacy.resolve("jazzer.stdout.log").writeText("legacy stdout\n")
+    legacy.resolve("jazzer.stderr.log").writeText("legacy stderr\n")
+
+    runner("fuzzPlain", "-PmaxFuzzTime=1").build()
+
+    assertEquals("legacy stdout\n", legacy.resolve("jazzer.stdout.log").readText())
+    assertEquals("legacy stderr\n", legacy.resolve("jazzer.stderr.log").readText())
+    assertEquals(2, fuzzAttemptDirectories("plain").size)
   }
 
   @Test
