@@ -1,5 +1,33 @@
 # Changelog
 
+## [21.8.13](https://github.com/sava-software/sava-build/compare/21.8.12...21.8.13) (2026-12-12)
+
+
+### Bug Fixes
+
+* **hardening:** a fuzz run Jazzer could not instrument fails, and Jazzer runs on the bytecodeRelease JDK ([3610865](https://github.com/sava-software/sava-build/commit/3610865b146badefeab0b7ab4704c57040a15f01))
+* **hardening:** a fuzz run removes its target's earlier logs ([d80ce22](https://github.com/sava-software/sava-build/commit/d80ce22e589da1e91f85c1ec6c6e36d483406a96))
+
+
+### Build System
+
+* **deps:** bump com.google.cloud:google-cloud-kms ([885dc6b](https://github.com/sava-software/sava-build/commit/885dc6bd4dbe91bbf96632a402945e0f039a7e32))
+
+
+### Documentation
+
+* **hardening:** the agent block sits where every harness reads it ([e436adf](https://github.com/sava-software/sava-build/commit/e436adfc3c2eac3e3cbfd540460fa5cdb1f2fac1))
+* **verification:** a cold run leaves GRADLE_RO_DEP_CACHE unset ([6680314](https://github.com/sava-software/sava-build/commit/6680314170bc5c5e605ff38abc1aa472a42cecff))
+* **verification:** a lookup one server failed is repeated, and a key no server holds has no revocation to read ([ba2c33d](https://github.com/sava-software/sava-build/commit/ba2c33d8daa713157b67a5d455276f0fa8f0df35))
+* **verification:** a scratch build's two links are checked before its run counts, so one refusal is enough ([f6ec941](https://github.com/sava-software/sava-build/commit/f6ec941317403bc815309ce4a5b9eccbf34362a9))
+* **verification:** before 21.8.2 there is no key status task, and the key is looked up directly ([5b3555c](https://github.com/sava-software/sava-build/commit/5b3555c5c1249a69101491d350a5a48f8c54126f))
+* **verification:** clarify how to convert and validate signing-key rules ([466967f](https://github.com/sava-software/sava-build/commit/466967f0d5f80c7cba95925d88f79fb00c7f6ceb))
+* **verification:** each key's whole certificate is read before it is converted ([b2a216c](https://github.com/sava-software/sava-build/commit/b2a216cc183696af4f4b7f3545b9c7fdb6b04205))
+* **verification:** steps 1 and 2 point at two rules stated elsewhere ([667ef8a](https://github.com/sava-software/sava-build/commit/667ef8a4696fefd12135733a9716c7487ab8bd99))
+* **verification:** the certificate read for revocations is checked by its full fingerprint ([d9e1497](https://github.com/sava-software/sava-build/commit/d9e149743684312846a2535b1a7da0ca21918bf5))
+* **verification:** the conversion's cold runs take nothing from the Maven local repository ([90615b0](https://github.com/sava-software/sava-build/commit/90615b0d59daa0892de3136a54c2e35b2207f166))
+* **verification:** the outgoing key's status is read before its checksums are taken ([e9609c5](https://github.com/sava-software/sava-build/commit/e9609c5e3bfff51646f49289d6857dcd037aaf5f))
+
 ## [21.8.12](https://github.com/sava-software/sava-build/compare/21.8.11...21.8.12) (2026-12-06)
 
 
