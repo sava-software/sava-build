@@ -121,17 +121,18 @@ class HardeningRatchetGeneratorsFunctionalTest : HardeningRatchetFunctionalFixtu
   }
 
   @Test
-  fun `a corpus-less target is named until the decision is recorded, and the record itself expires`() {
-    // The advice fires: no corpus means a finding has nowhere to land.
+  fun `a corpus-less target fails until the decision is recorded, and the record itself expires`() {
+    // No corpus means a finding has nowhere to land.
     writeFixture(corpusless = true)
     File(fixtureDir, "src/test/resources/fuzz/codec").mkdirs()
     File(fixtureDir, "src/test/resources/fuzz/codec/seed1").writeText("seed")
     File(fixtureDir, "corpus/outside").mkdirs()
     File(fixtureDir, "corpus/outside/seed1").writeText("seed")
 
-    val named = runner("generateFuzzReplayTests").build().output
+    val named = runner("generateFuzzReplayTests").buildAndFail().output
     assertTrue(named.contains("fuzz target 'bare' declares no seedCorpus"), named)
-    assertTrue(named.contains("declineSeedCorpus"), "the advice must name its own escape hatch:\n$named")
+    assertTrue(named.contains("declineSeedCorpus"), "the failure must name its own escape hatch:\n$named")
+    assertFalse(named.contains("advisory finding"), named)
 
     // Recorded with an argument: silent. This is the whole point -- a decision that
     // has been made and written down stops being a question.
@@ -142,10 +143,9 @@ class HardeningRatchetGeneratorsFunctionalTest : HardeningRatchetFunctionalFixtu
 
     // Recorded with nothing: an argument-free suppression is not one.
     writeFixture(corpusless = true, corpuslessDecline = "   ")
-    val blank = runner("generateFuzzReplayTests", "--no-configuration-cache").build().output
+    val blank = runner("generateFuzzReplayTests", "--no-configuration-cache").buildAndFail().output
     assertTrue(blank.contains("fuzz target 'bare' declares no seedCorpus"), blank)
-    assertTrue(blank.contains("the recorded seedCorpus decline is stale"), blank)
-    assertTrue(blank.contains("carries no reason"), blank)
+    assertFalse(blank.contains("is stale"), blank)
 
     // Outlived its subject: the target gained a corpus, so the decline argues for
     // nothing and must not sit on as a fossil.

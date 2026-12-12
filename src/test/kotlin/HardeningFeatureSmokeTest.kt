@@ -89,13 +89,16 @@ class HardeningFeatureSmokeTest {
           fuzz.register("codec") {
             targetClass = "com.example.CodecFuzz"
             maxLen = 256
+            declineSeedCorpus("fixture: a seed corpus would end the command line this test reads")
           }
           fuzz.register("plain") {
             targetClass = "com.example.PlainFuzz"
+            declineSeedCorpus("fixture: a seed corpus would end the command line this test reads")
           }
           // no targetClass: must contribute nothing to the suites' exclusions
           // instead of turning the whole --excludedClasses argument absent
           fuzz.register("unset") {
+            declineSeedCorpus("fixture: no targetClass, so no replay test could be generated")
           }
         }
 

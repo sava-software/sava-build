@@ -1269,7 +1269,7 @@ class HardeningToolFuzzExecFunctionalTest : HardeningToolExecFixture() {
         appendLine("java.toolchain { languageVersion = JavaLanguageVersion.of(${Runtime.version().feature()}) }")
         bytecodeRelease?.let { appendLine("hardening { bytecodeRelease = $it }") }
         appendLine("hardening {")
-        configurations.keys.forEach { appendLine("  fuzz.register(\"case$it\") { targetClass = \"com.example.$it\" }") }
+        configurations.keys.forEach { appendLine("  fuzz.register(\"case$it\") { targetClass = \"com.example.$it\"; declineSeedCorpus(\"fixture: launch configuration only\") }") }
         appendLine("}")
         configurations.forEach { (case, consumer) ->
           appendLine("tasks.named<JavaExec>(\"fuzzCase$case\") {")
@@ -1426,8 +1426,8 @@ class HardeningToolFuzzExecFunctionalTest : HardeningToolExecFixture() {
     writeFixture(
       buildTail = """
         hardening {
-          fuzz.register("jsonRpc") { targetClass = "com.example.PlainFuzz" }
-          fuzz.register("jsonRPC") { targetClass = "com.example.PlainFuzz" }
+          fuzz.register("jsonRpc") { targetClass = "com.example.PlainFuzz"; declineSeedCorpus("fixture: names that differ only in case") }
+          fuzz.register("jsonRPC") { targetClass = "com.example.PlainFuzz"; declineSeedCorpus("fixture: names that differ only in case") }
         }
         listOf("fuzzJsonRpc", "fuzzJsonRPC").forEach { name ->
           tasks.named<JavaExec>(name) {
@@ -1798,6 +1798,7 @@ class HardeningToolFuzzExecFunctionalTest : HardeningToolExecFixture() {
         """
           fuzz.register("$target") {
             targetClass = "com.example.${target.replaceFirstChar(Char::uppercase)}Fuzz"
+            declineSeedCorpus("fixture: execution slots only")
           }
         """.trimIndent()
       }

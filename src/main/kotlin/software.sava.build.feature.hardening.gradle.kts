@@ -6,6 +6,7 @@ import software.sava.build.hardening.BaselineNotes
 import software.sava.build.hardening.BaselineWriteOperation
 import software.sava.build.hardening.CommittedMutationProvenance
 import software.sava.build.hardening.ExclusionAudit
+import software.sava.build.hardening.FuzzSeedCorpusRequirement
 import software.sava.build.hardening.HardeningAdvisoryLog
 import software.sava.build.hardening.HardeningCertificationAggregateSession
 import software.sava.build.hardening.HardeningCertificationRootPlugin
@@ -2375,6 +2376,18 @@ hardening.fuzz.all {
 // later `clean hardeningCertify` preserve a completed fuzz campaign. Starting the next
 // campaign preserves the last completed receipt and writes the sentinel before any
 // target can run; receipt plus sentinel is an incomplete current campaign.
+//
+// The fuzz replay model is declared here because fuzzAll reads it too. Keep it in managed
+// Properties populated per target: the generator task may legitimately be realized by
+// another plugin before the consumer's hardening block; iterating the extension in the
+// task's configuration action would then freeze an empty/default model and silently omit
+// targets added later.
+val replayTargetNames = objects.listProperty<String>().convention(emptyList())
+val replayTargetClasses = objects.listProperty<String>().convention(emptyList())
+val replayCorpusPaths = objects.listProperty<String>().convention(emptyList())
+val replayCorpusDeclared = objects.listProperty<Boolean>().convention(emptyList())
+val replayResourcePaths = objects.listProperty<String>().convention(emptyList())
+val replayCorpusDeclines = objects.listProperty<String>().convention(emptyList())
 val fuzzTargetNames = objects.setProperty<String>()
 val maxFuzzTime = providers.gradleProperty(HardeningOptionNames.MAX_FUZZ_TIME).orElse("60")
 val localFuzzReceiptFile = layout.projectDirectory.file(".pitest-history/local-fuzz.tsv")
@@ -2439,8 +2452,13 @@ val fuzzAll = tasks.register("fuzzAll") {
   val campaignProjectPath = project.path
   val excludedTaskNames = gradle.startParameter.excludedTaskNames.sorted()
   val fuzzSession = hardeningFuzzSession
+  val modelTargetNames = replayTargetNames
+  val modelCorpusDeclared = replayCorpusDeclared
+  val modelCorpusDeclines = replayCorpusDeclines
   inputs.property("maxFuzzTime", maxTime)
   inputs.property("maxParallelFuzzTargets", parallelism)
+  inputs.property("fuzzTargetNames", modelTargetNames)
+  inputs.property("fuzzCorpusDeclines", modelCorpusDeclines)
   usesService(fuzzSession)
   doLast {
     val receiptFile = receipt.asFile
@@ -2510,6 +2528,8 @@ val fuzzAll = tasks.register("fuzzAll") {
             "-PmaxParallelFuzzTargets must be positive whole targets without leading zeros, up to " +
                 "${Int.MAX_VALUE}; was '$rawParallelism'")
       }
+      FuzzSeedCorpusRequirement.require(
+          modelTargetNames.get(), modelCorpusDeclared.get(), modelCorpusDeclines.get())
       BaselineFiles.writeAtomically(
           trustedProjectDirectory, runningFile, "session\t$sessionId\n")
       logger.lifecycle(
@@ -6768,6 +6788,7 @@ hardening.fuzz.all {
             .map { true }
             .orElse(false))
     seedCorpus.set(target.seedCorpus)
+    seedCorpusRequired.set(target.declinedSeedCorpus.map { it.isBlank() }.orElse(true))
     fuzzSession.set(hardeningFuzzSession)
     usesService(hardeningFuzzSession)
     executionSlots.set(hardeningFuzzExecutionSlots)
@@ -6822,15 +6843,6 @@ hardening.fuzz.all {
 // PIT the replay participates as a killer. No hand-written replay class per harness,
 // and no way to forget one.
 //
-// Keep the model in managed Properties populated per target. The generator task may
-// legitimately be realized by another plugin before the consumer's hardening block;
-// iterating the extension in the task's configuration action would then freeze an
-// empty/default model and silently omit targets added later.
-val replayTargetNames = objects.listProperty<String>().convention(emptyList())
-val replayTargetClasses = objects.listProperty<String>().convention(emptyList())
-val replayCorpusPaths = objects.listProperty<String>().convention(emptyList())
-val replayResourcePaths = objects.listProperty<String>().convention(emptyList())
-val replayCorpusDeclines = objects.listProperty<String>().convention(emptyList())
 // Keep this collection live through the rest of consumer configuration. Snapshotting
 // srcDirs here misses a custom test-resources directory added after the plugin (or
 // after eager task realization) and bakes its corpus as an absolute machine path.
@@ -6843,6 +6855,18 @@ hardening.fuzz.configureEach {
   // task-input validation fires before our target-specific, path-safe diagnostic.
   replayTargetClasses.add(targetClass.orElse(""))
   replayCorpusPaths.add(replaySeedCorpus.map { it.asFile.absolutePath }.orElse(""))
+  // Whether a corpus is declared, not its path: reading the path would make the producer of a
+  // task-produced corpus a prerequisite of fuzzAll. Gradle refuses even the presence of a mapped
+  // task output before its producer has run. That refusal is taken as declared for now: the
+  // tasks that act on a corpus ask again once the producer has run.
+  replayCorpusDeclared.add(provider {
+    try {
+      replaySeedCorpus.isPresent
+    } catch (failure: RuntimeException) {
+      if (!FuzzSeedCorpusRequirement.isProducerNotRun(failure)) throw failure
+      true
+    }
+  })
   replayResourcePaths.add(replaySeedCorpus.zip(replayTestResourceDirs) { directory, resourceDirs ->
     resourceDirs.firstNotNullOfOrNull { resourceDir ->
       val relative = directory.asFile.relativeToOrNull(resourceDir.asFile)
@@ -6851,8 +6875,47 @@ hardening.fuzz.configureEach {
   }.orElse(""))
   replayCorpusDeclines.add(declinedSeedCorpus.orElse(""))
 }
+val fuzzAllScheduled = objects.property<Boolean>().convention(false)
+val scheduledFuzzAllPath = qualifiedHardeningTaskPath(project.path, "fuzzAll")
+// Asked by path: asking with the task would configure fuzzAll in every build.
+gradle.taskGraph.whenReady { fuzzAllScheduled.set(hasTask(scheduledFuzzAllPath)) }
+// A task rather than a configuration-time check, so help, tasks, an IDE sync and unrelated
+// tasks still work in a project that has a corpus-less target.
+val validateFuzzSeedCorpora = tasks.register("validateFuzzSeedCorpora") {
+  description = "Internal to replay generation, which test, check and the fuzz tasks run: every fuzz target has a seedCorpus or a reasoned decline."
+  val targetNames = replayTargetNames
+  val corpusDeclared = replayCorpusDeclared
+  val corpusDeclines = replayCorpusDeclines
+  val campaignScheduled = fuzzAllScheduled
+  inputs.property("targetNames", targetNames)
+  inputs.property("corpusDeclines", corpusDeclines)
+  // fuzzAll refuses a corpus-less project itself and records the refusal; this task failing
+  // first would leave the earlier receipt looking current. An ordering rule instead would
+  // cycle with a consumer's fuzzAll that depends on check.
+  onlyIf("fuzzAll is not in the task graph") { !campaignScheduled.get() }
+  doLast {
+    FuzzSeedCorpusRequirement.require(targetNames.get(), corpusDeclared.get(), corpusDeclines.get())
+  }
+}
+tasks.withType<FuzzMinimizeTask>().configureEach {
+  // Minimize rewrites committed seeds, and neither the task above nor replay generation asks in
+  // a campaign. Both answers, since each can be an earlier one: with the configuration cache
+  // the first is the one stored before the producers ran, and without it the paths are the ones
+  // replay generation read. Replay generation, which minimize runs, has run the producers.
+  val targetNames = replayTargetNames
+  val corpusDeclared = replayCorpusDeclared
+  val corpusPaths = replayCorpusPaths
+  val corpusDeclines = replayCorpusDeclines
+  doFirst {
+    FuzzSeedCorpusRequirement.require(
+        targetNames.get(),
+        corpusDeclared.get().zip(corpusPaths.get()) { declared, path -> declared && path.isNotEmpty() },
+        corpusDeclines.get())
+  }
+}
 val generateFuzzReplayTests = tasks.register("generateFuzzReplayTests") {
   description = "Generates seed-corpus replay tests for fuzz targets that declare a seedCorpus."
+  dependsOn(validateFuzzSeedCorpora)
   val outputDir = layout.buildDirectory.dir("generated-sources/fuzz-replay/java")
   val advisoryLog = hardeningAdvisoryLog
   val advisoryScope = (if (project.path == ":") "" else "${project.path} ") + "fuzz corpus"
@@ -6863,11 +6926,15 @@ val generateFuzzReplayTests = tasks.register("generateFuzzReplayTests") {
   val corpusPaths = replayCorpusPaths
   val resourcePaths = replayResourcePaths
   val corpusDeclines = replayCorpusDeclines
+  val campaignScheduled = fuzzAllScheduled
   inputs.property("targetNames", targetNames)
   inputs.property("targetClasses", targetClasses)
   inputs.property("corpusPaths", corpusPaths)
   inputs.property("resourcePaths", resourcePaths)
   inputs.property("corpusDeclines", corpusDeclines)
+  // The action asks about corpora only outside a campaign, so a tree generated in one is not
+  // up to date for the next build.
+  inputs.property("campaignScheduled", campaignScheduled)
   // Gradle may discard stale declared outputs before running task actions. Validate
   // the complete model in the execution predicate so malformed configuration cannot
   // erase the last good generated tree before doLast gets a chance to object.
@@ -6907,28 +6974,23 @@ val generateFuzzReplayTests = tasks.register("generateFuzzReplayTests") {
     check(columns.map(List<*>::size).distinct().size == 1) {
       "fuzz replay target model columns have different lengths"
     }
+    // The corpus producers have run by now, so a task-produced corpus that was taken as
+    // declared is known. In a campaign the target's fuzz task says so instead, after fuzzAll
+    // has taken the campaign and can record why it ended. Not in the predicate above: Gradle
+    // prints no cause for a predicate that throws.
+    if (!campaignScheduled.get()) {
+      FuzzSeedCorpusRequirement.require(columns[0], columns[2].map(String::isNotEmpty), columns[4])
+    }
     val configuredTargets = columns.first().indices.map { index ->
       ReplayTarget(
           columns[0][index], columns[1][index], columns[2][index], columns[3][index], columns[4][index])
     }
-    // A target with no seedCorpus generates no replay test, so nothing it has ever
-    // found is re-run by check. A nonblank decline is the only intentional opt-out.
-    val corpusless = configuredTargets
-        .filter { it.corpusPath.isEmpty() && it.decline.isBlank() }
+    // Declines rot too: a target that has since gained a corpus is carrying a
+    // suppression that argues for nothing.
+    val staleDeclines = configuredTargets
+        .filter { it.decline.isNotBlank() && it.corpusPath.isNotEmpty() }
         .map { it.name }
         .sorted()
-    // Declines rot too: a target that has since gained a corpus, or that records a
-    // reason-less decline, is carrying a suppression that argues for nothing.
-    val staleDeclines = configuredTargets.mapNotNull { target ->
-      when {
-        target.decline.isEmpty() -> null
-        target.decline.isBlank() -> target.name to
-            "it carries no reason, so it suppresses nothing — record why no corpus is needed, or drop it"
-        target.corpusPath.isNotEmpty() -> target.name to
-            "the target now declares a seedCorpus, so the decline contradicts it"
-        else -> null
-      }
-    }.sortedBy { it.first }
     // Validate every target before replacing the output tree. A malformed class name
     // is a configuration error, not permission to erase the last good generated tests.
     val validatedTargets = configuredTargets.filter { it.corpusPath.isNotEmpty() }.map { target ->
@@ -6938,20 +7000,10 @@ val generateFuzzReplayTests = tasks.register("generateFuzzReplayTests") {
     check(validatedTargets.map { it.targetClass }.distinct().size == validatedTargets.size) {
       "corpus-backed fuzz target classes must be unique"
     }
-    corpusless.forEach { name ->
+    staleDeclines.forEach { name ->
       logger.warn(
-          "fuzz target '$name' declares no seedCorpus: no replay test is generated, so nothing this " +
-              "harness finds is re-run by 'check', and 'fuzz${name.replaceFirstChar(Char::uppercase)}Minimize' " +
-              "will fail when reached.\n" +
-              "  fix: seedCorpus = layout.projectDirectory.dir(\"src/test/resources/fuzz/$name\") " +
-              "(a corpus under the test resources resolves hermetically), then commit at least one seed.\n" +
-              "  A corpus is where a finding lands, so this holds even where a mutator reaches the format " +
-              "from scratch — if it genuinely does not, record why: declineSeedCorpus(\"...\")."
-      )
-      advisoryLog.get().record(advisoryScope, "fuzz target '$name' declares no seedCorpus")
-    }
-    staleDeclines.forEach { (name, why) ->
-      logger.warn("fuzz target '$name': the recorded seedCorpus decline is stale — $why.")
+          "fuzz target '$name': the recorded seedCorpus decline is stale — " +
+              "the target now declares a seedCorpus, so the decline contradicts it.")
       advisoryLog.get().record(advisoryScope, "fuzz target '$name' has a stale seedCorpus decline")
     }
     val dir = outputDir.get().asFile
@@ -7021,6 +7073,12 @@ val generateFuzzReplayTests = tasks.register("generateFuzzReplayTests") {
 sourceSets.test {
   java.srcDir(generateFuzzReplayTests)
 }
+// Directly too: a consumer who replaces the test source directories drops the generated replay
+// sources, and replay generation is where a task-produced corpus is known to exist or not.
+tasks.named("test") { dependsOn(generateFuzzReplayTests) }
+tasks.named("check") { dependsOn(generateFuzzReplayTests) }
+tasks.withType<FuzzRunTask>().configureEach { dependsOn(generateFuzzReplayTests) }
+tasks.withType<FuzzMinimizeTask>().configureEach { dependsOn(generateFuzzReplayTests) }
 
 // One-shot adoption scaffolding (HARDENING.md 'Adopting in a new repo'): the pieces that
 // are pure transcription. Never overwrites anything that exists.

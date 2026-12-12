@@ -29,7 +29,7 @@ abstract class HardeningRatchetFunctionalFixture {
     // caps the 'codec' target when a test exercises the oversized-seed refusal
     codecMaxLen: Int? = null,
     // adds a third target with no corpus, optionally carrying a recorded decline,
-    // for the corpus-less advice and its staleness check
+    // for the corpus-less failure and the stale-decline advisory
     corpusless: Boolean = false,
     corpuslessDecline: String? = null,
     corpuslessAlsoDeclaresCorpus: Boolean = false,

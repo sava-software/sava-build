@@ -103,6 +103,7 @@ $settingsTail
           }
           fuzz.register("plain") {
             targetClass = "com.example.PlainFuzz"
+            declineSeedCorpus("fixture: the seedless target the fake fuzzer and minimize refusals run against")
           }
           fuzz.register("hollow") {
             targetClass = "com.example.HollowFuzz"

@@ -22,6 +22,7 @@ import software.sava.build.hardening.HardeningExecutionLock
 import software.sava.build.hardening.HardeningFuzzSession
 import software.sava.build.hardening.MAX_FUZZ_RECEIPT_EXECUTIONS
 import software.sava.build.hardening.FuzzCapturedLog
+import software.sava.build.hardening.FuzzSeedCorpusRequirement
 import software.sava.build.hardening.FuzzSourceIdentity
 import software.sava.build.hardening.FuzzTargetObservation
 import java.io.ByteArrayOutputStream
@@ -98,6 +99,13 @@ abstract class FuzzRunTask : JavaExec() {
   @get:PathSensitive(PathSensitivity.RELATIVE)
   abstract val seedCorpus: DirectoryProperty
 
+  /**
+   * A corpus a task produces can only be taken as declared until that task has run, which it
+   * has by the time this one executes. Set for the plugin's targets that record no decline.
+   */
+  @get:Input
+  abstract val seedCorpusRequired: Property<Boolean>
+
   @get:ServiceReference("hardeningFuzzSession")
   abstract val fuzzSession: Property<HardeningFuzzSession>
 
@@ -127,6 +135,7 @@ abstract class FuzzRunTask : JavaExec() {
     mainClass.convention("com.code_intelligence.jazzer.Jazzer")
     jvmArguments.convention(JAZZER_JVM_ARGUMENTS)
     fullAggregateOutput.convention(false)
+    seedCorpusRequired.convention(false)
     argumentProviders.add(commandLineProvider)
   }
 
@@ -161,6 +170,9 @@ abstract class FuzzRunTask : JavaExec() {
     projectPath: String,
     aggregateCampaign: Boolean,
   ) {
+    if (seedCorpusRequired.get() && !seedCorpus.isPresent) {
+      throw GradleException(FuzzSeedCorpusRequirement.message(targetName.get()))
+    }
     val budget = maxFuzzTimeSeconds.get()
     if (budget <= 0) {
       throw GradleException("fuzz '${targetName.get()}': maxFuzzTime must be positive, was $budget")

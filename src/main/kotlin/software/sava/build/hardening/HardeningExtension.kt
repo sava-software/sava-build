@@ -295,17 +295,17 @@ abstract class FuzzTarget @Inject constructor(private val name: String) : Named 
   /** Directory of committed seed inputs (one file per input) passed to libFuzzer as a
    *  read-only extra corpus. Essential for structured formats a mutator cannot reach
    *  from scratch (a transaction's header, offsets, and lengths must all agree before
-   *  any body-walking code runs); pointless for formats where every prefix is valid
-   *  (e.g. a raw codec). Unset leaves the run seedless. Seeds are never mutated in
-   *  place — libFuzzer copies newly interesting inputs into the writable corpus. */
+   *  any body-walking code runs). Unset, the target needs a [declineSeedCorpus]. Seeds
+   *  are never mutated in place — libFuzzer copies newly interesting inputs into the
+   *  writable corpus. */
   abstract val seedCorpus: DirectoryProperty
 
   /** Recorded reason this target carries no [seedCorpus]. Set through [declineSeedCorpus]. */
   abstract val declinedSeedCorpus: Property<String>
 
   /**
-   * Records a measured decision that this target needs no committed corpus,
-   * silencing the corpus-less advice.
+   * Records a measured decision that this target needs no committed corpus. Without a
+   * [seedCorpus] or this decline, every task that uses the project's fuzz targets fails.
    *
    * Weigh it against both jobs a corpus does, because they are independent and only
    * the first is about the input format. A **bootstrap** corpus buys coverage a

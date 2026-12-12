@@ -828,8 +828,6 @@ class HardeningToolExecFunctionalTest : HardeningToolExecFixture() {
     val ordinary = runner("pitestEncoding").build().output
     assertTrue(ordinary.contains("Slowest test ("), "PIT timing was lost:\n$ordinary")
     assertFalse(ordinary.contains("slowest PIT coverage-phase test"), ordinary)
-    // This fixture also has a legitimate missing-fuzz-corpus advisory. Only the
-    // unattributed timing must stay out of the summary; other advice must survive.
     assertFalse(ordinary.contains("slowest PIT coverage-phase test took"), ordinary)
     val raw = File(fixtureDir, "build/reports/pitest/encoding/pitest.stdout.log").readText()
     assertTrue(raw.contains("Slowest test (") && raw.contains("took 416 ms"), raw)

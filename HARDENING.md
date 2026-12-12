@@ -2315,8 +2315,11 @@ A target that declares **no** `seedCorpus` gets none of that, and used to get
 it silently: no replay test, nothing re-run by `check`, and a
 `fuzz<Target>Minimize` that fails only when someone happens to reach for it.
 Since a fuzz target whose findings are never replayed is the exact rot the
-replay mechanism exists to prevent, `generateFuzzReplayTests` now names every
-corpus-less target and prints the one-line fix.
+replay mechanism exists to prevent, a project with a target that has neither a
+`seedCorpus` nor a reasoned decline fails `test`, `check`, every task that
+compiles the generated replay tests, every `fuzz<Target>` and
+`fuzz<Target>Minimize`, and `fuzzAll` as a refused campaign, naming every such
+target with the one-line fix.
 
 **Landing a fuzz target in a mutated package changes the suite in the same
 build, in two directions.** The harness class itself leaves the mutant
