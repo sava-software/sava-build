@@ -2166,3 +2166,20 @@ an illustrative skeleton of that shape, and the agent block names the rule.
 Rules: *the README holds the arguments in force, updated in place and never appended to
 as a pass report*; *the totals the build prints are not restated; the measurements it
 cannot reconstruct are kept with their provenance*.
+
+## The scope check that realized every task
+
+Under the reachability rule in HARDENING.md, *Lifecycle*, 21.8.8's range was read as owing
+none, its hardening hunks rewording four messages and adding one notice, and its other hunks
+stopping shipping and applying the dependency-analysis plugin, dropping two repositories and
+changing sava-build's own tests. One of those, a67fc97, wired `check` to the scope check
+through a name filter that realized every task, among them java-module-dependencies'
+`recommendModuleVersions`, whose constructor installs a project-wide rule giving the status
+`integration` to every version whose lowercase form contains `alpha`, `-b`, `beta`, `cr`,
+`ea`, `m` or `rc`: prereleases, and names like `9999.0-empty-to-avoid-conflict-with-guava` or
+any `.RELEASE` as well. Status enters `latest.*` selectors and conflict resolution, so that
+range could move what PIT is given after all, and the release that stops the realization owes
+the suites again. That release is 21.8.10, whose f503b19 made `check` find the scope check
+without realizing every task.
+
+Rule: see HARDENING.md, *Lifecycle*.

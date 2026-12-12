@@ -283,21 +283,10 @@ one:
   runs do not resolve the constrained module. A hunk the reader cannot
   place owes the suites.
   A hunk's effect is what it makes Gradle do, not only what it names: one
-  that changes which tasks are realized can install another plugin's rules.
-  21.8.8's range was read as owing none, its hardening hunks rewording four
-  messages and adding one notice, and its other hunks stopping shipping and
-  applying the dependency-analysis plugin, dropping two repositories and
-  changing sava-build's own tests. One of those, a67fc97, wired `check` to the
-  scope check through a name filter that realized every task, among them
-  java-module-dependencies' `recommendModuleVersions`, whose constructor
-  installs a project-wide rule giving the status `integration` to every
-  version whose lowercase form contains `alpha`, `-b`, `beta`, `cr`, `ea`,
-  `m` or `rc`: prereleases, and names like
-  `9999.0-empty-to-avoid-conflict-with-guava` or any `.RELEASE` as well.
-  Status enters `latest.*` selectors and conflict resolution, so that range
-  could move what PIT is given after all, and the release that stops the
-  realization owes the suites again. A range that bumps the pin otherwise
-  owes every hardened project's suites once, before the bump is pushed.
+  that changes which tasks are realized can install another plugin's rules
+  *(casebook: the scope check that realized every task)*. A range that
+  bumps the pin otherwise owes every hardened project's suites once, before
+  the bump is pushed.
   When those patches move PIT, PIT-JUnit, or (for a suite that runs it)
   ArcMutate, the bump is also a toolchain transition for each
   provenance-bound suite: a history-free review run, then its
