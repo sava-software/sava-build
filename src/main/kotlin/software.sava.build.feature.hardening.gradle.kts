@@ -7045,8 +7045,8 @@ val generateFuzzReplayTests = tasks.register("generateFuzzReplayTests") {
           |/// corpus cannot rot between fuzz runs — an emptied corpus fails, not passes. One
           |/// dynamic test per seed, named after the seed file, so a failing seed is named in
           |/// the test report instead of hiding inside one test's stack trace.
-          |/// Regenerated every build; do not edit. Seed provenance belongs in a README next
-          |/// to (never inside) the corpus directory, where a file would itself become a seed.
+          |/// Regenerated every build; do not edit. Every file in the corpus directory is replayed
+          |/// as a seed, so notes stay out of it.
           |final class $className {
           |
           |  @TestFactory
@@ -7194,7 +7194,7 @@ tasks.register("hardeningInit") {
         |       AGENTS.md and the owner decides each time; those runs are local, and no CI workflow
         |       runs a mutation suite, even to report
         |  7. fuzz targets with a seedCorpus get a generated replay test automatically;
-        |       document seed provenance in a README next to (never inside) the corpus dir
+        |       every file in the corpus dir is a seed, so notes stay out of it
         |  8. own an explicit local $initFuzzAllTaskPath -PmaxFuzzTime=<seconds> -PmaxParallelFuzzTargets=<count> release budget;
         |       scheduled GitHub fuzz workflows are optional and are not certification
         |  9. optional: hardening.generateTestSupport = true generates shared socket/

@@ -2306,10 +2306,10 @@ resource (hermetic under any working directory; anything else falls back to
 its configured path), replays only regular files, and **fails on an empty
 corpus** — deleting every seed is exactly the rot the replay exists to
 catch, so it cannot pass silently. Repos carrying hand-written replay
-classes can delete them once nothing in them exceeds that; seed provenance
-prose (what each input pins) moves to a README **next to** the corpus
-directory — never inside it, where the file would itself be fed to the
-harness as a seed.
+classes can delete them once nothing in them exceeds that. Where a seed came
+from is said in the commit that adds it, and what a seed is meant to prove is
+pinned by a test. Notes stay out of the corpus directory, where a file would
+itself be fed to the harness as a seed.
 
 A target that declares **no** `seedCorpus` gets none of that, and used to get
 it silently: no replay test, nothing re-run by `check`, and a
@@ -2364,8 +2364,8 @@ non-empty result, so a failed merge cannot wipe a committed corpus; seeds
 whose content survives keep their committed file names (corpora name seeds
 meaningfully — an account address, a minimized finding), and only genuinely
 new inputs arrive under libFuzzer's hash names. Review the diff before
-committing, and update the provenance README next to the corpus for anything
-adopted or removed.
+committing: that review is what catches a hand-made seed being dropped, and a
+removed seed whose purpose no test pins is lost silently.
 
 That name-keeping guarantee has one hole libFuzzer digs itself: any input
 longer than `max_len` is silently truncated on load, so a committed seed

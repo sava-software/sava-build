@@ -492,8 +492,8 @@ abstract class FuzzMinimizeTask : JavaExec() {
       "fuzz '$target': corpus minimized ${stats.beforeFiles} -> ${stats.afterFiles} file(s) " +
         "(${stats.beforeBytes} -> ${stats.afterBytes} bytes) at $corpus — " +
         "${stats.adoptedFiles} newly adopted, ${stats.removedFiles} redundant removed, " +
-        "surviving seeds keep their names. Review the diff before committing; update the " +
-        "provenance README next to the corpus."
+        "surviving seeds keep their names. Review the diff before committing: a removed " +
+        "seed whose purpose no test pins is lost silently."
     )
   }
 }
