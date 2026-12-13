@@ -11,6 +11,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.URLDecoder
+import java.time.Instant
 
 /**
  * verificationKeyStatus against a key server in this JVM that answers HKP's machine-readable
@@ -243,6 +244,10 @@ class KeyStatusFunctionalTest {
     assertFalse(vouched.output.contains("vouches for it in") || vouched.output.contains("no longer in gradle/gradle"), vouched.output)
     assertEquals("vouched by gradle/gradle for org.example:some-module, regex ^org[.]example($|([.].*))", receiptRows().getValue(current).last())
     assertEquals("", receiptRows().getValue(expired).last(), "a listed key is not the corroboration's concern")
+    // a byte-order mark before the declaration is not part of the policy
+    upstreamXml = "\uFEFF" + upstreamXml
+    run("verificationKeyStatus", source)
+    assertEquals("vouched by gradle/gradle for org.example:some-module, regex ^org[.]example(${'$'}|([.].*))", receiptRows().getValue(current).last())
     // other groups only
     upstreamXml = upstream("<trusted-key id=\"$current\" group=\"org.other\"/>")
     val other = run("verificationKeyStatus", source)
@@ -253,12 +258,97 @@ class KeyStatusFunctionalTest {
     val gone = run("verificationKeyStatus", source)
     assertTrue(gone.output.contains("verificationKeyStatus: $current no longer in gradle/gradle's policy; trusted for every version of group=\"org.example\", group=\"^org[.]example[.]sub($|([.].*))\" regex=\"true\": find a publisher source, or move the key to exact versions and the list"), gone.output)
     assertEquals("no longer in gradle/gradle's policy", receiptRows().getValue(current).last())
-    // the source unreachable: a warning, since the check itself only warns
-    upstreamXml = null
-    val unreachable = run("verificationKeyStatus", source)
-    assertTrue(unreachable.output.contains("verificationKeyStatus: corroboration not checked: http://127.0.0.1:${server.address.port}/upstream.xml: http://127.0.0.1:${server.address.port}/upstream.xml answered 404"), unreachable.output)
-    assertEquals(TaskOutcome.SUCCESS, unreachable.task(":verificationKeyStatus")?.outcome)
+    assertEquals(TaskOutcome.SUCCESS, gone.task(":verificationKeyStatus")?.outcome)
     assertEquals(4, requests.count { it == "upstream" }, requests.toString())
+  }
+
+  private val notCheckedHeader =
+    "Key(s) trusted on gradle/gradle's corroboration not checked: its policy could not be fetched or read (run again when it answers; -PsavaBuildCorroborationSource names another copy):"
+
+  private fun notCheckedSource(port: Int) = "  - corroboration not checked: http://127.0.0.1:$port/upstream.xml: http://127.0.0.1:$port/upstream.xml answered 404"
+
+  @Test
+  fun `gradle's policy that cannot be fetched fails the task, after the receipt is replaced`() {
+    writeFixture("""<trusted-key id="$current" group="org.example"/>""")
+    writeNote(current)
+    val source = "-PsavaBuildCorroborationSource=http://127.0.0.1:${server.address.port}/upstream.xml"
+    upstreamXml = upstream("<trusted-key id=\"$revoked\" group=\"org.example\"/>")
+    val gone = run("verificationKeyStatus", source)
+    assertEquals(TaskOutcome.SUCCESS, gone.task(":verificationKeyStatus")?.outcome, gone.output)
+    val before = receiptRows().getValue(current)
+    assertEquals("no longer in gradle/gradle's policy", before.last())
+    // unreachable: not a pass, unlike a policy fetched that no longer corroborates
+    upstreamXml = null
+    val unreachable = fails("verificationKeyStatus", source)
+    assertEquals(TaskOutcome.FAILED, unreachable.task(":verificationKeyStatus")?.outcome, unreachable.output)
+    assertTrue(unreachable.output.contains(notCheckedHeader), unreachable.output)
+    assertTrue(unreachable.output.contains(notCheckedSource(server.address.port)), unreachable.output)
+    assertFalse(unreachable.output.contains("no longer in gradle/gradle's policy"), unreachable.output)
+    // the receipt is this run's: a new date, the key's status, and its corroboration as not checked
+    val after = receiptRows().getValue(current)
+    assertTrue(Instant.parse(after[0]).isAfter(Instant.parse(before[0])), "$before\n$after")
+    assertEquals(listOf("CURRENT", "true"), after.subList(2, 4))
+    assertEquals("not checked", after.last())
+  }
+
+  @Test
+  fun `an answer that names no trusted key is no answer, whatever its root, and fails the task too`() {
+    writeFixture("""<trusted-key id="$current" group="org.example"/>""")
+    writeNote(current)
+    val source = "http://127.0.0.1:${server.address.port}/upstream.xml"
+    for (answer in listOf(
+      "<html>rate limited</p>",
+      "<html><body>rate limited</body></html>",
+      "<?xml version=\"1.0\"?><Error><Code>SlowDown</Code></Error>",
+      "<verification-metadata><error>upstream unavailable</error></verification-metadata>",
+      upstream(),
+    )) {
+      upstreamXml = answer
+      val result = fails("verificationKeyStatus", "-PsavaBuildCorroborationSource=$source")
+      assertEquals(TaskOutcome.FAILED, result.task(":verificationKeyStatus")?.outcome, result.output)
+      assertTrue(result.output.contains(notCheckedHeader), result.output)
+      assertTrue(result.output.contains("  - corroboration not checked: $source: "), result.output)
+      assertFalse(result.output.contains("no longer in gradle/gradle's policy"), result.output)
+      assertEquals("not checked", receiptRows().getValue(current).last(), answer)
+    }
+  }
+
+  @Test
+  fun `a note that names no key the policy trusts without a version leaves nothing unchecked, so an unreachable source only warns`() {
+    // one noted key the policy does not trust, and one it trusts at an exact version only
+    writeFixture("""<trusted-key id="$current" group="org.example" name="lib" version="1.0"/>""")
+    writeNote(expired, current)
+    upstreamXml = null
+    val source = "http://127.0.0.1:${server.address.port}/upstream.xml"
+    val result = run("verificationKeyStatus", "-PsavaBuildCorroborationSource=$source")
+    assertEquals(TaskOutcome.SUCCESS, result.task(":verificationKeyStatus")?.outcome, result.output)
+    assertTrue(result.output.contains("verificationKeyStatus: corroboration not checked: $source: $source answered 404"), result.output)
+    assertEquals("", receiptRows().getValue(current).last())
+  }
+
+  @Test
+  fun `gradle's policy that cannot be fetched fails in one message with a revoked and an undecided key`() {
+    writeFixture(
+      """
+              <trusted-key id="$current" group="org.example"/>
+              <trusted-key id="$revoked" group="org.example" name="revoked"/>
+              <trusted-key id="$broken" group="org.broken"/>
+      """.trimIndent()
+    )
+    writeNote(current)
+    upstreamXml = null
+    val result = fails("verificationKeyStatus", "-PsavaBuildCorroborationSource=http://127.0.0.1:${server.address.port}/upstream.xml")
+    assertEquals(TaskOutcome.FAILED, result.task(":verificationKeyStatus")?.outcome, result.output)
+    val wrong = result.output.substringAfter("* What went wrong:").substringBefore("* Try:")
+    val headers = listOf(
+      "Revoked key(s) the policy still trusts (sava-build's README, Verifying sava artifacts, Key status, says what to do):",
+      "Key(s) whose status a key server left undecided (run again when the servers answer; -PsavaBuildKeyServers names others):",
+      notCheckedHeader,
+      notCheckedSource(server.address.port),
+    )
+    val at = headers.map { wrong.indexOf(it) }
+    assertTrue(at.none { it < 0 } && at == at.sorted(), "$at\n${result.output}")
+    assertEquals(setOf(current, revoked, broken), receiptRows().keys)
   }
 
   @Test

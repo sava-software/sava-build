@@ -1298,7 +1298,9 @@ traces to one; a release with neither is not admitted until a release under the 
 replaces it. The task also reads the keys the
 list's header names as trusted on gradle/gradle's corroboration alone, fetches gradle/gradle's
 policy as it is today, and warns when a key is no longer there or is vouched for in other
-groups only, since that trust rests on their continued judgement.
+groups only, since that trust rests on their continued judgement; when that policy cannot
+be fetched, or the answer is not one, those keys were not checked: the task fails as it does
+for an undecided key, and the run is repeated when the source answers.
 `-PsavaBuildKeyServers=<url>,<url>` replaces the two servers, for a mirror or a test, and
 `-PsavaBuildCorroborationSource=<url>` the copy of gradle/gradle's policy. The task exists because Gradle Inc.'s publishing key, revoked
 on 2026-08-08, was found trusted version-free in every fleet policy on 2026-10-31.

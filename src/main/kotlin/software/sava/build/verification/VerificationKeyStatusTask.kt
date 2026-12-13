@@ -28,7 +28,8 @@ import java.time.Instant
  * or a 404, fails the task: a question not answered is not a pass. The keys the list's header
  * names as trusted on gradle/gradle's corroboration alone are checked against gradle/gradle's
  * current policy too, and warn when it no longer carries the key or names only other groups,
- * since that trust rests on their continued judgement.
+ * since that trust rests on their continued judgement. That policy not fetched, or an answer
+ * that is not one, leaves those keys unchecked and fails the task as an undecided key does.
  * The receipt is `build/reports/verification/key-status.tsv`.
  */
 @UntrackedTask(because = "Queries key servers; their answer is not a function of any input")
@@ -65,9 +66,16 @@ abstract class VerificationKeyStatusTask : DefaultTask() {
     val noted = KeyStatus.corroborationKeys(rootDirectory.get().asFile.resolve(VerificationPolicyRules.VERSION_SCOPED_KEYS))
     val corroboration = mutableMapOf<String, String>()
     val corroborationWarnings = mutableListOf<String>()
+    var notChecked: String? = null
     if (noted.isNotEmpty()) {
       val upstream = runCatching { KeyStatus.upstreamScopes(KeyStatus.fetchText(corroborationSource.get())) }
-      upstream.onFailure { corroborationWarnings += "corroboration not checked: ${corroborationSource.get()}: ${it.message ?: it.javaClass.simpleName}" }
+      upstream.onFailure {
+        val text = "corroboration not checked: ${corroborationSource.get()}: ${it.message ?: it.javaClass.simpleName}"
+        val trusted = keys.filter { key -> key.id in noted && key.scopes.any { "version=" !in it } }
+        // A note that names no key the policy trusts without a version leaves nothing unchecked.
+        if (trusted.isEmpty()) corroborationWarnings += text else notChecked = text
+        trusted.forEach { key -> corroboration[key.id] = "not checked" }
+      }
       upstream.onSuccess { scopes ->
         keys.filter { it.id in noted }.forEach { key ->
           val (state, text) = KeyStatus.corroboration(key, scopes)
@@ -90,7 +98,7 @@ abstract class VerificationKeyStatusTask : DefaultTask() {
     )
     warning.forEach { logger.warn("verificationKeyStatus: ${KeyStatus.describe(it)}") }
     corroborationWarnings.forEach { logger.warn("verificationKeyStatus: $it") }
-    if (failing.isNotEmpty()) {
+    if (failing.isNotEmpty() || notChecked != null) {
       val revoked = failing.filter { it.state == KeyStatus.State.REVOKED }
       val undecided = failing.filter { it.state == KeyStatus.State.UNDECIDED }
       throw GradleException(
@@ -100,6 +108,9 @@ abstract class VerificationKeyStatusTask : DefaultTask() {
           },
           undecided.takeIf { it.isNotEmpty() }?.let {
             "Key(s) whose status a key server left undecided (run again when the servers answer; -PsavaBuildKeyServers names others):\n" + it.joinToString("\n") { f -> "  - ${KeyStatus.describe(f)}" }
+          },
+          notChecked?.let {
+            "Key(s) trusted on gradle/gradle's corroboration not checked: its policy could not be fetched or read (run again when it answers; -PsavaBuildCorroborationSource names another copy):\n  - $it"
           },
         ).joinToString("\n")
       )

@@ -110,9 +110,12 @@ object KeyStatus {
       isNamespaceAware = true
       setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
       setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-      newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(xml)))
+      // HttpClient decodes a body to text and leaves a byte-order mark in it, which a reader may not begin with.
+      newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(xml.removePrefix("\uFEFF"))))
     }
     val keys = document.getElementsByTagNameNS("*", "trusted-key").let { nodes -> (0 until nodes.length).map { nodes.item(it) as Element } }
+    // An answer that trusts no key cannot be told from an error page, and would read as every key withdrawn.
+    require(keys.isNotEmpty()) { "it names no trusted key, so it is not a dependency verification policy" }
     val coordinates = listOf("group", "name", "version", "file", "regex")
     return keys.groupBy({ it.getAttribute("id").uppercase() }) { key ->
       val trusting = key.getElementsByTagNameNS("*", "trusting").let { nodes -> (0 until nodes.length).map { nodes.item(it) as Element } }
