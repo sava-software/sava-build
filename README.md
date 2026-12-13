@@ -1119,7 +1119,7 @@ policy and for every change to one:
    keys no rule names, so the write would fail before it drafts them.
 
    A build that declares the dependency-analysis plugin on demand writes once more with the
-   property (step 1), adding `-x verificationPolicy` where the run above takes it:
+   property (step 1):
 
    ```bash
    ./gradlew --no-configuration-cache -PdependencyAudit --write-verification-metadata pgp,sha256 \
