@@ -269,7 +269,7 @@ in the second (its row below says how).
 | `software.sava.build.feature.jlink` | jlink images built by invoking the toolchain JDK's `jlink` directly: signed jars are linked with their signature files dropped (`--ignore-signing-information`), and there is no service binding unless `bindServices = true` (`--bind-services` would add some forty JDK modules, javac, jshell and jlink among them, to a plain service image, cannot link from a JDK without jmods, and fails on an automatic module among the providers it reaches). Name the providers an application loads at run time in `addModules` (`jdk.localedata`, `jdk.charsets`, `jdk.zipfs`, `jdk.crypto.cryptoki`, an SLF4J provider, a driver declared `requires static`), and the JDK tools and agents it needs (`jdk.jfr`, `jdk.jdwp.agent` for `-agentlib:jdwp`, `jdk.attach`); `jdk.crypto.ec` below Java 22, `jdk.random` on Java 17 to 22, `jdk.localedata` with `includeLocales` and `java.logging` with `generateCdsArchive` are linked on their own. Configured via `jlinkApplication {}`; adds `image`, `imageRun`, and `imageModules` tasks with output under `build/images/<applicationName>`; on a Java 21 or newer toolchain `image` lists the module-path modules it left out and, until `bindServices` is set either way, what service binding would have linked, withholding `true` where binding would reach a module jlink cannot link. |
 | `software.sava.build.feature.publish` | Maven publishing with sources/javadoc jars, POM metadata from [sava.properties](#gradlesavaproperties), optional GPG signing, and the `uploadToGitHubPackages` task (see [Publishing](#publishing)). Applied by `java-module`. |
 | `software.sava.build.feature.publish-maven-central` | Maven Central publishing for the `:aggregation` project: stages, bundles (`zipCentralPortalDeployment`), and uploads (`publishCentralPortalDeployment`) deployments straight to the [Central Portal API](https://central.sonatype.org/publish/publish-portal-api/), and registers `publishToGitHubPackages` over the same projects. The `nmcpAggregation` configuration and `publishAggregationToCentralPortal` task from the retired [nmcp](https://github.com/GradleUp/nmcp) plugin remain as deprecated aliases. |
-| `software.sava.build.feature.jmh` | [JMH](https://github.com/melix/jmh-gradle-plugin) benchmarking conventions for standalone benchmark builds, over the JMH Gradle plugin, which the benchmark build declares in the plugins block that declares the feature's version (its own, a parent project's in a multi-project build, or the settings plugins block where `software.sava.build` is applied there): `id("me.champeau.jmh") version "<version>" apply false` (`apply false` leaves the application to the feature; a standalone build's own block may also apply it outright), at the version the feature is compiled and tested against (`jmh-gradle-plugin` in [`gradle/libs.versions.toml`](gradle/libs.versions.toml); the feature's messages print it, and a sava-build release that moves it moves the benchmark build's declaration and plugin pins with it). Build logic that depends on sava-build (buildSrc, an included build, a plugin under test) declares a dependency on `me.champeau.jmh:jmh-gradle-plugin:<version>` beside it instead. The feature applies the plugin, and fails naming that declaration when the plugin is missing, declared where the feature's classes cannot see it (a plugins or buildscript block, or buildSrc, under or beside the classpath the feature loads from), or older than that version; a newer plugin passes with a warning, the feature having been tested against that version alone, and a plugin whose version it cannot read passes with a warning when its task has the `--jmhArgs` option 0.7.4 added and is refused otherwise. sava-build does not ship the plugin, so a consumer that never benchmarks never resolves it, nor jmh-core and its chain; the Plugin Portal serves it unsigned, so the benchmark build's [policy](#the-policy-and-what-it-trusts) pins the checksums of its jar, module metadata and marker POM, and of its sources jar for IDE sync. Quick-look run defaults (JMH version from [`gradle/libs.versions.toml`](gradle/libs.versions.toml), 1 fork, 5×1s warmup, 8×1s measurement, fail-on-error at the end of the run: every benchmark runs, and a benchmark that errors, in a warmup or a measurement iteration, a fork that dies included, fails the `jmh` task once the run is over, named with its parameters, its rows (a late failure's short row included) left out of the archive in the default text format while the passing benchmarks' rows are kept, and the run's report, its console output or the file `--jmhArgs` `-o <file>` (or `-o=<file>`) sent it to, read only when the run rewrote it, saved as `build/results/jmh/output.txt` (`report.txt` where a results file takes that name; a report sent by a spelling the feature does not read, `-o<file>` or the extension's `jmhOptions`, leaves the run unreadable); `-PjmhFailOnError=false` turns that failure into a warning, `-PjmhFailFast=true` has JMH stop at the first error instead, which archives nothing and saves no output, a run under JMH's verbosity `SILENT` cannot be checked, so it is not archived and fails the task, a warning under `-PjmhFailOnError=false`, and a table the feature cannot pair with the run's output is not archived and fails the task whatever `-PjmhFailOnError` says), a `jmh` task that is never skipped as `UP-TO-DATE`, each run that writes a row archived under `<project>/jmh-results/`, stamped in UTC (archives stamped in local time by 21.8.4 and earlier keep their order on their own checkout; combined across checkouts through git they interleave with UTC names for one zone offset) and named after the task's results file and the format the run used: the file's name without its extension where that extension is the format's, spelled as the plugin spells it, and the rest of the name holds no dot (`results-<stamp>.txt`, the name every archive has carried), a name without an extension with a trailing dot (`results.-<stamp>.txt`), the whole name otherwise (`results.txt-<stamp>.json`, `results.log-<stamp>.txt`, `results.log.txt-<stamp>.txt`), so two files never share a series, nor two formats of one file (archives named by 21.8.4's rule, the results file's extension, stay out of the merge where the two differ: rename them; in the default text format a run whose every benchmark failed archives nothing; another format, the extension's `resultFormat` or a `--jmhArgs=-rf` override, archives whole whenever an attempt produced a result, a late failure's short entry included, and leaves the results file as JMH wrote it, with no text scoreboard; a run JMH ends after listing or printing help archives nothing; a run `--jmhArgs=-rff` sends to another file is checked and reported like any other (one into something that is not a regular file, `/dev/null`, is checked whatever its flags say, so a listing run sent there is refused; a results file or report sent under `jmh-results/` is refused before JMH runs), its report saved as above, but its table is left where it went, as JMH wrote it, neither archived nor merged) — outside `build/`, so `clean` keeps measurement history — with `results.txt` re-rendered after each text-format run that wrote results as the newest-wins merge of all its archived runs (the stamped copies named after it; another file's archives and a hand-kept table stay out), per benchmark, mode and parameter values, under a header that keeps JMH's parameter columns, `N/A` where a row lacks one (subset runs converge on a full scoreboard; delete archive files to drop stale rows), and service-replicating JVM flags (compact object headers, generational ZGC, pinned pre-touched 2g heap, `-XX:+PerfDisableSharedMem`) — override wholesale with `jmh { jvmArgsAppend.set(...) }`. Every default is overridable per invocation: `-PjmhVersion`, `-PjmhFork`, `-PjmhIncludes=<regex>[,...]`, `-PjmhWarmupIterations`, `-PjmhWarmup`, `-PjmhIterations`, `-PjmhTimeOnIteration`, `-PjmhFailOnError`, `-PjmhFailFast`, and `-PjmhJvmArgsAppend="<flag> <flag>..."` (replaces the service flag list wholesale). Decision-grade comparisons need 3+ forks and isolation from other load. Leaves the toolchain to the consuming build (benchmark harnesses often pin bespoke JDKs). |
+| `software.sava.build.feature.jmh` | [JMH](https://github.com/melix/jmh-gradle-plugin) benchmarking conventions for standalone benchmark builds, over the JMH Gradle plugin, which the benchmark build declares in the plugins block that declares the feature's version (its own, a parent project's in a multi-project build, or the settings plugins block where `software.sava.build` is applied there): `id("me.champeau.jmh") version "<version>" apply false` (`apply false` leaves the application to the feature; a standalone build's own block may also apply it outright), at the version the feature is compiled and tested against (`jmh-gradle-plugin` in [`gradle/libs.versions.toml`](gradle/libs.versions.toml); the feature's messages print it, and a sava-build release that moves it moves the benchmark build's declaration and plugin pins with it). Build logic that depends on sava-build (buildSrc, an included build, a plugin under test) declares a dependency on `me.champeau.jmh:jmh-gradle-plugin:<version>` beside it instead. The feature applies the plugin, and fails naming that declaration when the plugin is missing, declared where the feature's classes cannot see it (a plugins or buildscript block, or buildSrc, under or beside the classpath the feature loads from), or older than that version; a newer plugin passes with a warning, the feature having been tested against that version alone, and a plugin whose version it cannot read passes with a warning when its task has the `--jmhArgs` option 0.7.4 added and is refused otherwise. sava-build does not ship the plugin, so a consumer that never benchmarks never resolves it, nor jmh-core and its chain; the Plugin Portal serves it unsigned, so the benchmark build's [policy](#the-policy-and-what-it-trusts) pins the checksums of its jar, module metadata and marker POM, and, unless a [sources-jar exemption](#the-policy-and-what-it-trusts) matches it, of its sources jar for IDE sync. Quick-look run defaults (JMH version from [`gradle/libs.versions.toml`](gradle/libs.versions.toml), 1 fork, 5×1s warmup, 8×1s measurement, fail-on-error at the end of the run: every benchmark runs, and a benchmark that errors, in a warmup or a measurement iteration, a fork that dies included, fails the `jmh` task once the run is over, named with its parameters, its rows (a late failure's short row included) left out of the archive in the default text format while the passing benchmarks' rows are kept, and the run's report, its console output or the file `--jmhArgs` `-o <file>` (or `-o=<file>`) sent it to, read only when the run rewrote it, saved as `build/results/jmh/output.txt` (`report.txt` where a results file takes that name; a report sent by a spelling the feature does not read, `-o<file>` or the extension's `jmhOptions`, leaves the run unreadable); `-PjmhFailOnError=false` turns that failure into a warning, `-PjmhFailFast=true` has JMH stop at the first error instead, which archives nothing and saves no output, a run under JMH's verbosity `SILENT` cannot be checked, so it is not archived and fails the task, a warning under `-PjmhFailOnError=false`, and a table the feature cannot pair with the run's output is not archived and fails the task whatever `-PjmhFailOnError` says), a `jmh` task that is never skipped as `UP-TO-DATE`, each run that writes a row archived under `<project>/jmh-results/`, stamped in UTC (archives stamped in local time by 21.8.4 and earlier keep their order on their own checkout; combined across checkouts through git they interleave with UTC names for one zone offset) and named after the task's results file and the format the run used: the file's name without its extension where that extension is the format's, spelled as the plugin spells it, and the rest of the name holds no dot (`results-<stamp>.txt`, the name every archive has carried), a name without an extension with a trailing dot (`results.-<stamp>.txt`), the whole name otherwise (`results.txt-<stamp>.json`, `results.log-<stamp>.txt`, `results.log.txt-<stamp>.txt`), so two files never share a series, nor two formats of one file (archives named by 21.8.4's rule, the results file's extension, stay out of the merge where the two differ: rename them; in the default text format a run whose every benchmark failed archives nothing; another format, the extension's `resultFormat` or a `--jmhArgs=-rf` override, archives whole whenever an attempt produced a result, a late failure's short entry included, and leaves the results file as JMH wrote it, with no text scoreboard; a run JMH ends after listing or printing help archives nothing; a run `--jmhArgs=-rff` sends to another file is checked and reported like any other (one into something that is not a regular file, `/dev/null`, is checked whatever its flags say, so a listing run sent there is refused; a results file or report sent under `jmh-results/` is refused before JMH runs), its report saved as above, but its table is left where it went, as JMH wrote it, neither archived nor merged) — outside `build/`, so `clean` keeps measurement history — with `results.txt` re-rendered after each text-format run that wrote results as the newest-wins merge of all its archived runs (the stamped copies named after it; another file's archives and a hand-kept table stay out), per benchmark, mode and parameter values, under a header that keeps JMH's parameter columns, `N/A` where a row lacks one (subset runs converge on a full scoreboard; delete archive files to drop stale rows), and service-replicating JVM flags (compact object headers, generational ZGC, pinned pre-touched 2g heap, `-XX:+PerfDisableSharedMem`) — override wholesale with `jmh { jvmArgsAppend.set(...) }`. Every default is overridable per invocation: `-PjmhVersion`, `-PjmhFork`, `-PjmhIncludes=<regex>[,...]`, `-PjmhWarmupIterations`, `-PjmhWarmup`, `-PjmhIterations`, `-PjmhTimeOnIteration`, `-PjmhFailOnError`, `-PjmhFailFast`, and `-PjmhJvmArgsAppend="<flag> <flag>..."` (replaces the service flag list wholesale). Decision-grade comparisons need 3+ forks and isolation from other load. Leaves the toolchain to the consuming build (benchmark harnesses often pin bespoke JDKs). |
 | `software.sava.build.feature.hardening` | Registers configured [PIT](https://pitest.org) mutation suites, [Jazzer](https://github.com/CodeIntelligenceTesting/jazzer) fuzz targets, baseline diagnostics and writers, release certification, and optional generated test support through `hardening {}`. It is package-agnostic and works with open-source PIT; an applicable ArcMutate licence is optional. See the [standalone example](#standalone-hardening-only-project), run `./gradlew :module:hardeningHelp` for the installed version's tasks and options (or `./gradlew :hardeningHelp` when the root project owns the plugin), and use [HARDENING.md](HARDENING.md) for policy. |
 | `software.sava.build.modules.postgresql` | Opt-in [extra-java-module-info](https://github.com/gradlex-org/extra-java-module-info) patch converting the PostgreSQL JDBC driver into an explicit module (required for jlink). |
 | `software.sava.build.modules.gcp-kms` | Opt-in module patches for the Google Cloud KMS client and its non-modular transitive dependencies, and exclusions, published with the library, of the runtime dependencies the client never uses on a TLS path to the public endpoint (the DirectPath bundle with the in-process channel, the legacy Apache transport, two annotation-only jars and the orphan they leave); the convention file names them, says why, and says how DirectPath is opted back in. |
@@ -348,7 +348,8 @@ mutation suite records among its inputs: a direct `pitest<Suite>Verify` refuses 
 exactly as it does over a pin bump, and the edit owes no suite, since it changes nothing PIT
 is given ([HARDENING.md](HARDENING.md)).
 
-Dependency verification covers whatever a build resolves, the settings classpath included, so
+Dependency verification covers whatever a build resolves but a file a policy's
+[sources-jar exemption](#the-policy-and-what-it-trusts) matches, the settings classpath included, so
 either form keeps the plugin's chain in the policy. A policy written before sava-build stopped
 shipping the plugin has those rules. An on-demand build resolves the chain only in an audit
 invocation, so each step of a policy change runs both ways, without the property and with it
@@ -641,7 +642,7 @@ The policy trusts, and nothing else:
   and a signature's date is written by its signer, so whoever holds such a key can sign other
   bytes at any coordinates a rule covers: an exact version does not bind the bytes. The
   policy has no rule for one, and admits each file it signed by SHA-256 alone, in an entry
-  that ignores the key on that file:
+  that ignores the key on that file (an exempt sources jar aside, below):
 
   ```xml
   <component group="org.jetbrains" name="annotations" version="13.0">
@@ -672,15 +673,38 @@ The policy trusts, and nothing else:
   reason, and the guard then holds that key to the same form. Step 2 of
   [Adopting and updating](#adopting-and-updating) says how a key is converted.
 - **SHA-256 checksums** for artifacts that are not signed, such as the jmh plugin in a
-  repository with a benchmark build (its jar, module metadata, marker POM and sources jar; see
+  repository with a benchmark build (its jar, module metadata, marker POM and, unless exempt
+  (below), sources jar; see
   [`feature.jmh`](#project-plugins)) and in sava-build itself, whose compile-only dependency
   still resolves the plugin's jar and module metadata, the `org.gradle.kotlin.kotlin-dsl` plugin marker the
   wrapper embeds (its pin moves with a wrapper bump) and the antlr libraries PIT depends on,
   each reviewed before it is pinned.
+- **Optionally, sources jars unverified**, by Gradle's exemption in the `<configuration>`
+  element, the one `<trust>` the guard allows (a sava-build from 21.8.0 to 21.8.12 refuses
+  it with every other):
+
+  ```xml
+  <trusted-artifacts>
+     <trust file=".*-sources[.]jar" regex="true"/>
+  </trusted-artifacts>
+  ```
+
+  On a file it matches, Gradle enforces neither a signature nor a checksum: it may still do
+  the verification work and then drop the failure, so a pin or an entry left beside the line
+  protects nothing, and a policy that adds the line deletes the pins and entries of the files
+  it matches in the same change. That holds wherever a matching file is used: what an IDE attaches, what
+  a task reads or unpacks, a matching file a build selects as an input, a sources jar
+  declared as a runtime dependency. The line puts no file on a class path by itself. The
+  match is on the whole file name, case-sensitive, whatever the publisher, version,
+  classifier or use: a main jar whose name ends in `-sources.jar` matches too, and a sources
+  variant with another ending does not; module metadata, the Gradle sources zip and a javadoc
+  jar, as every file with another ending, stay verified. This guide calls a sources jar
+  exempt when the policy carries the line and the line matches its file name; every
+  requirement it sets for a sources jar applies to one that is not.
 - Key servers are off (`<key-servers enabled="false"/>`), so keys come only from the
   committed keyring; `verify-metadata` and `verify-signatures` are true and `keyring-format`
-  armored; a key is ignored only on a file whose key must not vouch, and there are no
-  `trusted-artifacts` exemptions.
+  armored; a key is ignored only on a file whose key must not vouch, and there is no
+  `trusted-artifacts` exemption but that one.
 
 Start a repository from the keys this repository and the adopted consumers trust (sava, ravina,
 idl-clients), never from a bulk copy of a policy, since every graph differs: ArcMutate appears only where
@@ -723,12 +747,14 @@ policy missing one passes every warm run: json-iterator's warm-derived policy ne
 `org.ow2:ow2:1.5`, the parent of asm 9.0's POM, passed its write runs, and was refused once a
 cold cache fetched it (2026-11-02). A write run names
 nothing that only the IDE sync or a workflow's init script resolves (the Gradle sources zip
-under `gradle:gradle`, the sources of the Kotlin libraries Gradle embeds under
-`org.jetbrains.kotlin` in a build whose own class paths hold no Kotlin, Groovy's sources in a
+under `gradle:gradle`, the sources and metadata of the Kotlin libraries Gradle embeds under
+`org.jetbrains.kotlin` in a build whose own class paths hold no Kotlin, Groovy's sources and module in a
 build that compiles against the Gradle API, an unsigned module's sources jar, the sources
 jar of a module whose key must not vouch, the
-dependency-graph plugin), so those rules keep their scopes and keys through a trim, and a sources pin or entry stays while its module is on a class
-path, a javadoc entry while it is on a project's `runtimeClasspath`: no run of steps 1, 3 or 4 checks them, and the IDE's next sync, for the dependency-graph
+dependency-graph plugin), so those rules keep their scopes and keys through a trim, a javadoc
+entry stays while its module is on a project's `runtimeClasspath` in a group
+`verifySavaAttestations` verifies, and the pin or entry of a sources jar that is not exempt
+while its module is on a class path: no run of steps 1, 3 or 4 checks them, and the IDE's next sync, for the dependency-graph
 plugin the dependency-submission workflow, or for a javadoc entry `verifySavaAttestations`,
 refuses what a trim took (the end of Adopting and
 updating, below). A repository with no build that compiles against the Gradle API, whose
@@ -800,6 +826,9 @@ policy and for every change to one:
    and never with a rule ([The policy and what it trusts](#the-policy-and-what-it-trusts)).
    Lenient demotes every refusal of that run to a report, so read it: each refusal that is
    not the sibling graph's alone is settled by the cases below.
+   For a file whose key a trim dropped, or whose entry under a key that must not vouch a trim
+   dropped, read first where
+   [The policy and what it trusts](#the-policy-and-what-it-trusts) begins "A key a trim dropped".
    - **A bump under a key listed as unauthenticated** (the PIT and ArcMutate signers, a
      library signer with no publisher source): check the release, then change the `version`
      on that key's rule, unless its line gives a reason to stop. For the PIT and ArcMutate
@@ -813,7 +842,8 @@ policy and for every change to one:
    - **A key that must not vouch, to convert**, when the guard names its rule or
      `verificationKeyStatus` its revocation. For a release Gradle checks the jar, the
      `.module` file or else the pom, each parent pom and BOM, and a sources jar when the IDE
-     asks for one, or a sources or javadoc jar when `verifySavaAttestations` does. The pom beside a `.module` file it fetches and does not check while it
+     asks for one, or a sources or javadoc jar when `verifySavaAttestations` does, for a module
+     in a group it verifies; under the sources-jar exemption Gradle refuses no file the line matches. The pom beside a `.module` file it fetches and does not check while it
      reads the module file; served without its marker, or without the module file, that pom
      is checked and, having no entry, refused.
      1. Look the key up first. Run `verificationKeyStatus` while the rule still names the
@@ -874,14 +904,20 @@ policy and for every change to one:
         them; take `shasum -a 256` of each one the key signed (`gpg --list-packets` on the
         `.asc` prints the signature's key id, the last sixteen digits of the fingerprint the
         rule carries). Take the sources jar of each converted module as well, where it
-        publishes one, whether or not the IDE has asked for it yet, and the javadoc jar of
-        each one on the `runtimeClasspath` of a project that applies
+        publishes one that is not exempt, whether or not the IDE
+        has asked for it yet, and the javadoc jar of each one in a group
+        `verifySavaAttestations` verifies (its `groups`: `savaAttestations.groups` unless the
+        task sets its own, `software.sava` by default; a sava-build from 21.5.1 to 21.8.12
+        asks whatever the group, so under such a pin that is every group, here and wherever
+        this guide names the groups it verifies) on
+        the `runtimeClasspath` of a project that applies
         `software.sava.build.check.attestations`, as every `software.sava.build.java-module`
         project does: with its documentation check on, the default, `verifySavaAttestations`
-        asks for the sources and the javadoc jar of each module on that class path, whatever
-        its group (of one published with Gradle Module Metadata, the ones that metadata
+        asks for the sources and the javadoc jar of each module of those groups on that class
+        path (of one published with Gradle Module Metadata, the ones that metadata
         names). Neither step 1's check
-        nor step 4's cold run asks for either jar, so a scratch build does, in the same home, with
+        nor step 4's cold run asks for either jar, so a scratch build does, where there is one
+        to take, in the same home, with
         that variable unset and with the same property. It
         sits outside the checkout, where the guard does not take it for a standalone build
         of the repository, and holds an empty `settings.gradle.kts`, a `gradle/` directory
@@ -1002,25 +1038,26 @@ policy and for every change to one:
         commit that moves the pin does not land until the difference is explained. With the
         rule gone, a scratch build refuses a jar on its list that has no entry; neither step 1's
         check nor step 4's cold run does. `verifySavaAttestations`, outside `check`, refuses
-        a sources or a javadoc jar it asks for, and the IDE's next sync the
+        a javadoc jar it asks for, of a module in a group it verifies, and a sources jar it
+        asks for that is not exempt, as the IDE's next sync does such a
         sources jar of a module on a class path a sync reads (the end of this section); for
-        a module that only a tool's configuration holds, such as `pitest`, neither asks. See
-        one scratch build refuse once: keep a copy of the policy file, delete from the working
+        a module that only a tool's configuration holds, such as `pitest`, neither asks. Where
+        a scratch build still lists a line, see one refuse once: keep a copy of the policy file, delete from the working
         tree the entry of one jar on its list, and its run fails and names the
         jar. Copy the file back and run it again on the complete policy. That refusal shows
         one build's links at work; the other builds rest on the link check.
 
      What decides is whether the key's rule still stands: while it does, every file of the
-     release that Gradle checks is entered this way, the sources jar and any other this
-     repository has never fetched among them, and once it is deleted a file with no entry is
+     release that Gradle checks is entered this way, the sources jar, unless exempt, and any
+     other this repository has never fetched among them, and once it is deleted a file with no entry is
      one this policy has never trusted (next case). A
      key revoked as compromised, or with no reason given, is not converted this way: its
      checksums cannot come from a fresh download ([Key status](#key-status)).
    - **A new release signed by a key that must not vouch**: stop, and find out why an old
      key signed it. An existing old release that a dependency change brings into the graph
      under one of these keys is one this policy has never trusted, and so is a file of a
-     converted release that has no entry yet, such as a sources jar the IDE asks for later
-     or a parent pom only a cold cache meets. The key's signature over a fresh download
+     converted release that has no entry yet, such as a sources jar, not exempt, that the IDE
+     asks for later or a parent pom only a cold cache meets. The key's signature over a fresh download
      does not admit such a file: that would be the key vouching once more, and a substitute
      signed with a stolen key would become the policy's baseline. Its checksum has to rest
      on something other than that key, and the commit says which of these it is, with the
@@ -1152,15 +1189,15 @@ policy and for every change to one:
    class path but re-executes no task whose outputs are present, since task history lives in
    the project's own `.gradle` directory: it proves resolution, not a test run.
 
-No step needs the IDE, and no session asks for a sync. IntelliJ's sync resolves through the
+No step needs the IDE, and no session runs, asks for or reports a sync. IntelliJ's sync resolves through the
 same policy in the same mode, so it can refuse an artifact and never admit one to a build,
 and once the steps above pass it can refuse only what no command-line run resolved. The
 known cases: the Gradle sources zip, which Gradle Inc.'s publishing key
 (`EA96F38569C044AAEF7FCF732887F479B0B9771A`, signing subkey `51FBF517CE6D6B80`) covers under
-a `gradle:gradle` rule, and the sources of the Kotlin libraries Gradle embeds, under the
+a `gradle:gradle` rule, and the metadata and, unless exempt, the sources of the Kotlin libraries Gradle embeds, under the
 `org.jetbrains.kotlin` key, both asked for whatever the download-sources setting; Groovy's
-sources and module under the `org.apache.groovy` key, in a build that compiles against the
-Gradle API (this one, and sava's `gradle/plugins`); the sources jar of each module on a
+module and, unless exempt, its sources under the `org.apache.groovy` key, in a build that compiles against the
+Gradle API (this one, and sava's `gradle/plugins`); the sources jar, unless exempt, of each module on a
 source set's, a build script's or the settings script's class path, in the build and any it
 includes, which passes under the rule that admits the jar when the module's key signs it
 too, needs a pin of its own, beside the jar's, when the module is unsigned and publishes
@@ -1171,7 +1208,8 @@ can add a case. No run of steps 1, 3 and 4 therefore checks what only those case
 a rule, a scope or a keyring block that nothing on the command line uses, an unsigned
 module's sources pin, the sources entry of a module whose key must not vouch (step 2's
 scratch build asks for it at a conversion, and `verifySavaAttestations`, outside `check`,
-can ask for one, and for the javadoc entry, on a project's `runtimeClasspath`) and, after a wrapper bump, that the sources
+can ask for one, and for the javadoc entry, on a project's `runtimeClasspath` in a group it
+verifies) and, after a wrapper bump, that the sources
 zip and the Kotlin and
 Groovy the new Gradle embeds are still signed by the keys the rules trust (gradle.org/keys
 lists Gradle Inc.'s). A session that edits one of them, bumps the wrapper, or adds a build
@@ -1190,9 +1228,11 @@ with every project's `check`, `qualityGate` and jlink `image` task depending on 
 so that a Dockerfile's image-only run checks the policy too, since a build context that lost
 the policy files would otherwise build an unverified image with no word while CI stays
 green), fails when the policy breaks the rules above. Each of the four settings must be one
-active `<configuration>` element written exactly; there are no other ignored keys,
-`trusted-artifacts` exemptions, per-artifact `<pgp>` entries, `md5` or `sha1` pins, or
-`component` pins of `0.0.0-test`, which a regeneration run with `-PsavaBuildLocalRepo`
+active `<configuration>` element written exactly; there are no other ignored keys, no
+`trusted-artifacts` exemption but the sources-jar one above (at most one `<trust>` in the
+file, empty, unprefixed, directly under `configuration/trusted-artifacts`, with no attribute
+but its two, each with the value shown), and no per-artifact `<pgp>` entries, `md5` or
+`sha1` pins, or `component` pins of `0.0.0-test`, which a regeneration run with `-PsavaBuildLocalRepo`
 writes; no rule trusts a key that must not vouch, one sava-build's own list names or a
 `must-not-vouch` line does, and such a key is ignored only by its fingerprint, in the entry
 of a file that has one entry, holding the ignored keys, one `<sha256>` under the reason
@@ -1508,8 +1548,7 @@ which it strips of comments on every write:
 - [gradle/verification/version-scoped-keys.txt](gradle/verification/version-scoped-keys.txt)
   lists no key today. Two keys that must not vouch signed old releases in the graph, the
   revoked Gradle Inc. key (foojay-resolver 1.0.0) and an expired one (org.jetbrains
-  annotations 13.0): the policy admits those files by SHA-256, their sources jars for the
-  IDE's sync included, and a regeneration drafts both keys back as rules, to discard (the
+  annotations 13.0): the policy admits those files by SHA-256, and a regeneration drafts both keys back as rules, to discard (the
   DSA-1024 key and the retired release manager's key left with the dependency-analysis
   plugin's chain). A regeneration that narrows a publisher key to the one version it saw is
   a change to refuse too. The file's header
@@ -1517,8 +1556,9 @@ which it strips of comments on every write:
   kotlinx, after the fleet's per-key source audit of 2026-10-31 (jmh left the list with
   jmh-core's chain when the JMH Gradle plugin became a non-transitive compile-only dependency).
 - IntelliJ's sync resolves artifacts no command-line build does: the Gradle sources zip,
-  which Gradle Inc.'s publishing key covers, Groovy's sources under its group key, and the
-  jmh plugin's unsigned sources jar, pinned with the plugin.
+  which Gradle Inc.'s publishing key covers, Groovy's module under its group key, and sources
+  jars, the jmh plugin's unsigned one among them, which the policy's sources-jar exemption
+  admits unverified.
 
 The root build constrains Kotlin's isolated Bouncy Castle publishing-helper dependencies
 to at least 1.86, addressing [the name-constraints bypass](https://github.com/advisories/GHSA-9pwp-9qqc-pr26)
@@ -1552,7 +1592,8 @@ when it runs, passes `--dependency-verification strict` itself, and takes only t
 lists, none of which can pick another mode, write a policy, run another build or move the
 Gradle user home. What it hands a test can run the build and nothing else. So a fixture checks
 what it downloads against a reviewed key or a pinned checksum before any of it runs, and fails
-with Gradle's "Dependency verification failed" otherwise.
+with Gradle's "Dependency verification failed" otherwise; the exception is an exempt sources
+jar, in the few fixtures installed with the sources-jar exemption, whose subject it is.
 
 The fixture policy keeps the rules of [Verifying sava artifacts](#verifying-sava-artifacts).
 `FixtureVerificationTest` runs the guard's rules over what is installed and holds the keyring,
@@ -1568,8 +1609,9 @@ signed old releases in the fixtures' graphs, which the policy admits by SHA-256;
 those releases are in no current policy of the fleet (ravina's held them until a trim).
 
 What a fixture serves itself is unsigned: the `0.0.0-test` publication, and the stub modules
-some tests write. No policy exempts them, and none could be committed that did: the guard
-refuses a `<trust>` entry and a pin of the test publication, and the jar changes with every
+some tests write. No policy exempts them, an exempt sources jar aside, and none could be
+committed that did: the guard refuses every other `<trust>` entry
+and a pin of the test publication, and the jar changes with every
 edit. Each test JVM makes one OpenPGP key instead, keeps its private half in memory, signs a
 copy of the test publication and the stubs with it, and the installed policy trusts that key
 for the stubs' groups alone. The rule against trusting `0.0.0-test` in a consumer's policy
