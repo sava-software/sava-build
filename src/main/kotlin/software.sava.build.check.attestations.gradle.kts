@@ -48,20 +48,21 @@ val resolvedRuntimeArtifacts = configurations.getByName("runtimeClasspath")
 
 // Sources and javadoc jars are attested alongside the main jars; re-select the
 // documentation variants of the runtime classpath (leniently: not every dependency
-// publishes them). Resolution only happens if the task runs with 'verifyDocumentation'.
-fun documentationArtifacts(docsType: String) = configurations.getByName("runtimeClasspath")
-  .incoming.artifactView {
+// publishes them). Only the components the task verifies are selected, so the documentation
+// jar of any other group is not requested and a verification policy needs no entry for it.
+// The filter checks 'enabled' because the configuration cache resolves the view when it
+// stores the task, whether or not documentation is verified.
+fun documentationView(docsType: String, groups: Provider<Set<String>>, enabled: Provider<Boolean>) =
+  configurations.getByName("runtimeClasspath").incoming.artifactView {
     withVariantReselection()
     lenient(true)
+    componentFilter { id -> enabled.get() && id is ModuleComponentIdentifier && id.group in groups.get() }
     attributes {
       attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.DOCUMENTATION))
       attribute(DocsType.DOCS_TYPE_ATTRIBUTE, objects.named(docsType))
       attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
     }
   }.artifacts.resolvedArtifacts
-
-val resolvedSourcesArtifacts = documentationArtifacts(DocsType.SOURCES)
-val resolvedJavadocArtifacts = documentationArtifacts(DocsType.JAVADOC)
 
 // Shared across all projects of the build so overlapping classpaths verify each
 // artifact digest only once per invocation.
@@ -85,8 +86,8 @@ tasks.register<VerifySavaAttestationsTask>("verifySavaAttestations") {
   group = "verification"
   description = "Verifies GitHub build-provenance attestations of resolved sava dependencies"
   artifactGroups = byGroup(resolvedRuntimeArtifacts)
-  documentationArtifacts = byGroup(resolvedSourcesArtifacts)
-    .zip(byGroup(resolvedJavadocArtifacts)) { sources, javadoc -> sources + javadoc }
+  documentationArtifacts = byGroup(documentationView(DocsType.SOURCES, groups, verifyDocumentation))
+    .zip(byGroup(documentationView(DocsType.JAVADOC, groups, verifyDocumentation))) { sources, javadoc -> sources + javadoc }
   verifyDocumentation = savaAttestations.verifyDocumentation
   verifyBuildPlugin = savaAttestations.verifyBuildPlugin
   buildPluginIdentityRegexp = savaAttestations.buildPluginIdentityRegexp

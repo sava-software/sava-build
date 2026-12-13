@@ -39,8 +39,7 @@ abstract class VerifySavaAttestationsTask : DefaultTask() {
   @get:Internal
   abstract val artifactGroups: MapProperty<String, String>
 
-  /** Resolved sources/javadoc artifact absolute path to its Maven group id. Only
-   *  queried (and therefore only resolved) when [verifyDocumentation] is set. */
+  /** Resolved sources/javadoc artifact absolute path to its Maven group id. */
   @get:Internal
   abstract val documentationArtifacts: MapProperty<String, String>
 
