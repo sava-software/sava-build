@@ -824,7 +824,7 @@ The tell that resolves it without guessing already existed in the report:
 `mutations.xml` records which test killed the twin at the same coordinate,
 and the survivor is the *opposite* direction of whatever that test pinned.
 The verify computed exactly this hint — `[detected sibling at this line:
-KILLED by <test>]` — but printed it only on ratchet failures and scoped runs,
+<mutator> KILLED by <test>]` — but printed it only on ratchet failures and scoped runs,
 not on `-PlistUnkilled`, which is where triage actually reads rows. The fix
 wires the hint into the `listUnkilled` listing. Rules: *identify which
 sibling survived before arguing with it — the killed twin's test names the
@@ -2183,3 +2183,16 @@ the suites again. That release is 21.8.10, whose f503b19 made `check` find the s
 without realizing every task.
 
 Rule: see HARDENING.md, *Lifecycle*.
+
+## The unreachable claims that a try disproved
+
+HARDENING.md, *The mutation ratchet*, calls "the harness cannot reach this" a claim with an
+expiry date. A downstream adaptation of this process accepted 95 rows across two families on
+exactly that claim; it was never true, and disproving it took a single session (2026-07-26).
+A second instance followed within the week (2026-08-02): a six-row ServiceLoader family
+accepted as unreachable because the module-path test setup cannot provide a service — which
+was true, and beside the point, because PIT minions run on the class path, where a
+test-resources services file is scanned (see the probe-and-branch pattern in HARDENING.md,
+*The class path is PIT's world*); the kill took under an hour.
+
+Rule: see HARDENING.md, *The mutation ratchet*.

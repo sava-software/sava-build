@@ -862,15 +862,8 @@ principle* but unreachable through any deterministic harness. Accept it as
 hatch is what tells a later reader whether the acceptance still holds
 *(casebook: the HTTP 199 guard)*.
 
-**"The harness cannot reach this" is a claim with an expiry date.** A
-downstream adaptation of this process accepted 95 rows across two families on
-exactly that claim; it was never true, and disproving it took a single
-session (2026-07-26). A second instance followed within the week
-(2026-08-02): a six-row ServiceLoader family accepted as unreachable because
-the module-path test setup cannot provide a service — which was true, and
-beside the point, because PIT minions run on the class path, where a
-test-resources services file is scanned (see the probe-and-branch pattern in
-the class-path section); the kill took under an hour. So before writing an
+**"The harness cannot reach this" is a claim with an expiry date**
+*(casebook: the unreachable claims that a try disproved)*. Before writing an
 unreachable acceptance, try the
 thing: spend an hour on the harness before spending a paragraph on the
 reason. When a row really is unreachable, write the reason per row rather
@@ -1258,7 +1251,7 @@ establishes watchdog detection, not benign load, mutant identity, or cause.
   line-less, so when that key already held a timeout it cannot prove which
   current line is the newcomer; the output says so and prints every current
   `TIMED_OUT` candidate instead of inventing an attribution.
-  `KILLED -> TIMED_OUT` is baseline-benign arithmetic and gets a one-line count;
+  `KILLED -> TIMED_OUT` is baseline-benign arithmetic;
   `SURVIVED -> TIMED_OUT` gets a warning with the rows: the line-less key gained
   a timeout while its survivor count fell. Resource behavior,
   a finite harness race, liveness, and a same-key sibling remain possible — do not
@@ -1536,9 +1529,7 @@ establishes watchdog detection, not benign load, mutant identity, or cause.
   inserted method. The same-key sibling limitation is real, so positive
   multiplicity drift prints all current line-full candidates for human review
   instead of claiming a positional gate can identify the newcomer.
-  Run-to-run multiplicity
-  drift still prints every current line-full candidate, because the stash
-  cannot identify which copy is new. Advisory only, never a failure, by
+  Advisory only, never a failure, by
   default: any one observed timeout can be load-dependent, so classification may be
   completed between ordinary runs. For certifying runs, `-PstrictTimeoutAudit` escalates
   exactly the findings that mean the audit is not being kept — an
@@ -1746,7 +1737,7 @@ Worked in this order, each step cheaper than the one after it:
 2. **Identify which sibling survived.** For `RemoveConditional` pairs on
    compound conditions, one bytecode direction is usually killed and its
    same-coordinate sibling survives; the verify prints
-   `[detected sibling at this line: KILLED by <test>]` on such rows — in the
+   `[detected sibling at this line: <mutator> KILLED by <test>]` on such rows — in the
    ratchet-failure listing, scoped runs, and `-PlistUnkilled` alike.
    The survivor is the *opposite* branch of whatever that test pinned —
    often an in-lock recheck or short-circuit leg that only a concurrent
@@ -2050,7 +2041,7 @@ Since the blind spot cannot announce itself through the ratchet, each
 scanned for arithmetic calls on `BigDecimal`/`BigInteger`, and when the
 matching mutator is not enabled the run warns with the trial command and the
 call-site count. The scan reads the constant pool of the recompiled classes,
-counts only the operations these mutators rewrite (`add`, `multiply`, `and`,
+counts only arithmetic and bitwise methods by name (`add`, `multiply`, `and`,
 `shiftLeft`, …) so that merely formatting or comparing a Big value does not
 trip it, and never fails a build. It goes quiet as soon as the mutator is
 enabled — or when the decision not to is recorded on the suite:
@@ -2412,7 +2403,7 @@ runs and preserves the prior TSV as last-known-success evidence. When a campaign
 a receipt, because a target failed or the build was cancelled, the end of the build replaces
 its active `starting`/`session` state with a retained `refused` reason; that is a terminal
 campaign record, not evidence of a still-running or abandoned process. A killed process
-cannot, and leaves `session`, which still marks an incomplete attempt. Receipt plus
+cannot, and leaves `starting` or `session`, which still marks an incomplete attempt. Receipt plus
 marker is not a completed current campaign. Success
 publishes the new receipt before clearing the sentinel. Consumers, including the release
 runner, must require the receipt and the absence of the sentinel. If the owned sentinel
@@ -2681,11 +2672,7 @@ MINION_DIED, worker EOF, and the daemon log)*:
   stdout and stderr separately. The last announced unit/mutation narrows where the
   worker stopped, not why, and the two streams establish no total order. Those
   comparisons are diagnostic only;
-  only a clean fresh full unscoped run can support records or certification. Reduce
-  `threads` for measured aggregate contention or set
-  evidence-bound `minionJvmArgs` only when PIT's preceding output specifically
-  diagnoses a process-resource or insufficient-memory failure; a generic minion
-  death is not that diagnosis.
+  only a clean fresh full unscoped run can support records or certification.
 
 **On macOS the plugin repeats one shape, once.** A full-scope `pitest<Suite>` run,
 alone or under `qualityGate`, a record writer or `hardeningCertify`, whose PIT log shows
