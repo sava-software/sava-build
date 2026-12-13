@@ -694,6 +694,7 @@ val hardeningCertify = tasks.register<HardeningCertificationTask>("hardeningCert
     }
   }
   doFirst {
+    try {
     val session = certificationSession.get()
     val sessionId = session.sessionId(certifiedProjectPath)
     val runningFile = receiptRunning.asFile
@@ -707,6 +708,10 @@ val hardeningCertify = tasks.register<HardeningCertificationTask>("hardeningCert
               "session sentinel; refusing to reuse or replace certification evidence" +
               receiptRetry)
       markCertificationIncomplete(failure)
+      throw failure
+    }
+    } catch (failure: Exception) {
+      (this as HardeningCertificationTask).recordWallClock(failed = true)
       throw failure
     }
   }
@@ -931,8 +936,10 @@ val hardeningCertify = tasks.register<HardeningCertificationTask>("hardeningCert
             "receipt: $publishedReceipt")
     } catch (failure: Exception) {
       markCertificationIncomplete(failure, receiptReplacementAttempted, previousReceipt)
+      (this as HardeningCertificationTask).recordWallClock(failed = true)
       throw failure
     }
+    (this as HardeningCertificationTask).recordWallClock(failed = false)
   }
 }
 

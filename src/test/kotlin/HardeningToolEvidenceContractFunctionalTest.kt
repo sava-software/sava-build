@@ -35,6 +35,9 @@ class HardeningToolEvidenceContractFunctionalTest : HardeningToolExecFixture() {
 
     assertTrue(failed.contains("inputs changed after verification"), failed)
     assertTrue(failed.contains("sourceSha256"), failed)
+    // refused by the task's own final check: its span is printed once, marked failed
+    assertEquals(1, wallClockLines(failed, ":hardeningCertify", " since :hardeningCertifyPreflight (failed)"), failed)
+    assertEquals(1, occurrences(failed, "  :hardeningCertify — "), failed)
     assertProjectAtomicCertificationRetry(failed)
     assertFalse(receipt.exists(), "stale-input certification left a passing receipt")
   }
@@ -178,6 +181,9 @@ class HardeningToolEvidenceContractFunctionalTest : HardeningToolExecFixture() {
     val failed = runner("hardeningCertify").buildAndFail().output
 
     assertTrue(failed.contains("has no completed report/evidence pair"), failed)
+    // refused while the receipt is assembled: its span is printed once, marked failed
+    assertEquals(1, wallClockLines(failed, ":hardeningCertify", " since :hardeningCertifyPreflight (failed)"), failed)
+    assertEquals(1, occurrences(failed, "  :hardeningCertify — "), failed)
     assertProjectAtomicCertificationRetry(failed)
     assertFalse(
       File(fixtureDir, ".pitest-history/pitest-certification.tsv").exists(),

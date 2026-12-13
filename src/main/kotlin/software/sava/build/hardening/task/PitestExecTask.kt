@@ -1347,6 +1347,19 @@ abstract class PitestRunTask : PitestExecTask() {
     adviceDeclinedExclusions.convention(emptyMap())
   }
 
+  @TaskAction
+  override fun exec() {
+    val started = System.nanoTime()
+    var failed = true
+    try {
+      super.exec()
+      failed = false
+    } finally {
+      advisoryLog.get().recordWallClock(
+        path, System.nanoTime() - started, if (failed) " (failed)" else "")
+    }
+  }
+
   override fun rerunsEarlyMinionDeath(): Boolean = rerunEarlyMinionDeath.get()
 
   override fun firstAttemptKeepDirectory(): File? = firstAttemptDirectory.orNull?.asFile

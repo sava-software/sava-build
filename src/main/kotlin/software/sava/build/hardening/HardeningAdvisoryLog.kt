@@ -7,9 +7,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 
 /**
- * Collects the verify tasks' advisory findings and completed project-scoped certification
- * receipts, then reprints both as build-wide summaries when the build ends.
- *
  * The advisories this collects never fail a build by design — load can time out any
  * mutant, a cause can legitimately land after its row — but "advisory" was becoming
  * "invisible": a full gate runs a dozen suites, so a warning from the third one sits
@@ -31,8 +28,11 @@ abstract class HardeningAdvisoryLog : BuildService<BuildServiceParameters.None>,
     val receiptPath: String,
   )
 
+  private data class WallClock(val taskPath: String, val elapsedNanos: Long, val detail: String)
+
   private val advisories = ConcurrentLinkedQueue<Advisory>()
   private val certifications = ConcurrentHashMap<String, Certification>()
+  private val wallClocks = ConcurrentLinkedQueue<WallClock>()
 
   /**
    * Records one finding. [scope] identifies the repository, project, suite, or other
@@ -46,6 +46,10 @@ abstract class HardeningAdvisoryLog : BuildService<BuildServiceParameters.None>,
   /** Records a receipt only after its project has published it and cleared its sentinel. */
   fun recordCertification(projectPath: String, suiteCount: Int, receiptPath: String) {
     certifications[projectPath] = Certification(projectPath, suiteCount, receiptPath)
+  }
+
+  fun recordWallClock(taskPath: String, elapsedNanos: Long, detail: String = "") {
+    wallClocks.add(WallClock(taskPath, elapsedNanos, detail))
   }
 
   override fun close() {
@@ -85,6 +89,27 @@ abstract class HardeningAdvisoryLog : BuildService<BuildServiceParameters.None>,
         }
       )
     }
+
+    // Not an advisory: a time is no finding. Its header does not start "hardening: ", the
+    // mark by which a log reader finds the advisory summary.
+    val timed = wallClocks.sortedBy { it.taskPath }
+    if (timed.isNotEmpty()) {
+      logger.lifecycle(
+        buildString {
+          append(
+            "hardening wall-clock time of each mutation suite and certification that ran in this " +
+              "Gradle invocation:"
+          )
+          timed.forEach { append("\n  ${it.taskPath} — ${seconds(it.elapsedNanos)}${it.detail}") }
+        }
+      )
+    }
+  }
+
+  // Integer tenths, so no locale can turn the decimal point into a comma.
+  private fun seconds(nanos: Long): String {
+    val tenths = (nanos.coerceAtLeast(0) + 50_000_000) / 100_000_000
+    return "${tenths / 10}.${tenths % 10} s"
   }
 
   private fun counted(count: Int, singular: String, plural: String = "${singular}s"): String =

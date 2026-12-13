@@ -39,6 +39,7 @@ abstract class HardeningCertificationSession :
   // single active bit made :a:hardeningCertify silently disable history and enable
   // strict verification in an unrelated :b:pitestFoo selected in the same graph.
   private val activeSessions = mutableMapOf<String, String>()
+  private val activatedAtNanos = mutableMapOf<String, Long>()
   private val attempts = mutableMapOf<SuiteKey, Attempt>()
   private val verified = mutableMapOf<SuiteKey, VerifiedEvidence>()
   private val verifiedRecordInputs = mutableMapOf<SuiteKey, String>()
@@ -101,8 +102,13 @@ abstract class HardeningCertificationSession :
     val current = activeSessions[projectPath]
     if (current != null) return current
     finalProjectIdentities.remove(projectPath)
+    activatedAtNanos[projectPath] = System.nanoTime()
     return UUID.randomUUID().toString().also { activeSessions[projectPath] = it }
   }
+
+  @Synchronized
+  internal fun nanosSinceActivation(projectPath: String): Long? =
+    activatedAtNanos[projectPath]?.let { System.nanoTime() - it }
 
   @Synchronized
   fun isActive(projectPath: String): Boolean = projectPath in activeSessions

@@ -532,6 +532,11 @@ $buildTail
 
   protected fun occurrences(haystack: String, needle: String) = haystack.split(needle).size - 1
 
+  /** How many end-of-build wall-clock lines [output] has for [taskPath], ending with [suffix]. */
+  protected fun wallClockLines(output: String, taskPath: String, suffix: String = ""): Int =
+    Regex("(?m)^  ${Regex.escape(taskPath)} — \\d+\\.\\d s${Regex.escape(suffix)}$")
+      .findAll(output).count()
+
   protected fun assertProjectAtomicCertificationRetry(
     output: String,
     taskPath: String = ":hardeningCertify",

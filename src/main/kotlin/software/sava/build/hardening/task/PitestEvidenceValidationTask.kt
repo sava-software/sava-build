@@ -19,6 +19,7 @@ import org.gradle.api.tasks.TaskAction
 import org.gradle.api.tasks.UntrackedTask
 import org.gradle.jvm.toolchain.JavaLauncher
 import org.gradle.process.ExecOperations
+import software.sava.build.hardening.HardeningAdvisoryLog
 import software.sava.build.hardening.HardeningCertificationSession
 import software.sava.build.hardening.HardeningCertificationAggregateSession
 import software.sava.build.hardening.HardeningOperationSession
@@ -1412,11 +1413,27 @@ abstract class HardeningCertificationTask @Inject constructor(objects: org.gradl
   @get:ServiceReference("hardeningCertificationSession")
   abstract val certificationSession: Property<HardeningCertificationSession>
 
+  @get:ServiceReference("hardeningAdvisoryLog")
+  abstract val advisoryLog: Property<HardeningAdvisoryLog>
+
   @get:Inject
   protected abstract val execOperations: ExecOperations
 
   private fun retryGuidance(): String =
     certificationRetryGuidance(hardeningProjectPath.get())
+
+  /**
+   * This task's own actions only check and assemble the receipt; what a reader waits for is the
+   * whole certification, from the preflight that activates the session, so that span is the time.
+   */
+  internal fun recordWallClock(failed: Boolean) {
+    val projectPath = hardeningProjectPath.get()
+    val elapsed = certificationSession.get().nanosSinceActivation(projectPath) ?: return
+    advisoryLog.get().recordWallClock(
+      path, elapsed,
+      " since ${qualifiedHardeningTaskPath(projectPath, "hardeningCertifyPreflight")}" + if (failed) " (failed)" else "",
+    )
+  }
 
   /**
    * The final boundary refuses after every suite ran; its refusal is recorded like the
@@ -1440,6 +1457,7 @@ abstract class HardeningCertificationTask @Inject constructor(objects: org.gradl
       } catch (stateFailure: Exception) {
         failure.addSuppressed(stateFailure)
       }
+      recordWallClock(failed = true)
       throw failure
     }
   }
