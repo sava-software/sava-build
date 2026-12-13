@@ -2,12 +2,14 @@ package software.sava.build.hardening
 
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
+import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.services.BuildService
 import org.gradle.api.services.BuildServiceParameters
 import org.gradle.api.services.ServiceReference
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.TaskAction
 import org.gradle.api.tasks.UntrackedTask
@@ -628,7 +630,11 @@ internal abstract class HardeningOperationCompletionTask : DefaultTask() {
 
 /** Stable text assembly for the installed-version help task. */
 internal object HardeningHelpText {
-  fun render(suiteNames: List<String>, fuzzTargetNames: List<String>): String = buildString {
+  fun render(
+    suiteNames: List<String>,
+    fuzzTargetNames: List<String>,
+    lastFuzzElapsed: LocalFuzzElapsed? = null,
+  ): String = buildString {
     val suitePrefixes = suiteNames.sorted().map {
       "pitest" + it.replaceFirstChar(Char::uppercase)
     }
@@ -678,7 +684,8 @@ internal object HardeningHelpText {
     )
     fun appendGenerated(name: String, purpose: String) {
       append("  ")
-      append(name.padEnd(generatedColumnWidth))
+      // A receipt can name a target that is registered no longer, longer than every current name.
+      append(name.padEnd(maxOf(generatedColumnWidth, name.length + 2)))
       appendLine(purpose)
     }
 
@@ -874,6 +881,20 @@ internal object HardeningHelpText {
               "including when the build directory sits outside the checkout; those are " +
               "machine-local paths.")
     }
+    // The receipt is what is reported, whatever is registered now: a target it names may be gone.
+    lastFuzzElapsed?.let { last ->
+      val rows = last.millisByTask
+      if (rows == null || rows.isNotEmpty()) {
+        if (fuzzTargetNames.isEmpty()) appendLine()
+        if (rows == null) {
+          appendLine(
+              "  The last local fuzz receipt, ${last.receiptPath}, has no elapsed figures this plugin reads.")
+        } else {
+          appendLine("  Elapsed per target in the last local fuzz receipt, ${last.receiptPath}:")
+          rows.forEach { (task, millis) -> appendGenerated(task, LocalFuzzFigures.formatMillis(millis)) }
+        }
+      }
+    }
     appendLine()
     appendLine("Gradle properties:")
     HardeningOptionNames.descriptors.zip(optionSpellings).forEach { (option, spelling) ->
@@ -896,6 +917,10 @@ internal abstract class HardeningHelpTask : DefaultTask() {
   @get:Input
   abstract val fuzzTargetNames: ListProperty<String>
 
+  // Read when the task runs, so a reused configuration cache entry reports the receipt as it is now.
+  @get:Internal
+  abstract val lastFuzzReceipt: RegularFileProperty
+
   init {
     suiteNames.convention(emptyList())
     fuzzTargetNames.convention(emptyList())
@@ -903,6 +928,11 @@ internal abstract class HardeningHelpTask : DefaultTask() {
 
   @TaskAction
   fun printHelp() {
-    logger.quiet(HardeningHelpText.render(suiteNames.get(), fuzzTargetNames.get()))
+    logger.quiet(
+        HardeningHelpText.render(
+            suiteNames.get(),
+            fuzzTargetNames.get(),
+            lastFuzzReceipt.orNull?.asFile?.let(LocalFuzzFigures::readElapsed),
+        ))
   }
 }

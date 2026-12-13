@@ -22,6 +22,7 @@ import software.sava.build.hardening.HardeningOptionNames
 import software.sava.build.hardening.HardeningPluginIdentity
 import software.sava.build.hardening.HardeningPluginIdentityGuard
 import software.sava.build.hardening.HardeningPluginIdentityService
+import software.sava.build.hardening.LocalFuzzFigures
 import software.sava.build.hardening.SavaBuildIdentityTask
 import software.sava.build.hardening.HardeningTemplateDigest
 import software.sava.build.hardening.HardeningToolDefaults
@@ -2389,6 +2390,7 @@ val replayCorpusDeclines = objects.listProperty<String>().convention(emptyList()
 val fuzzTargetNames = objects.setProperty<String>()
 val maxFuzzTime = providers.gradleProperty(HardeningOptionNames.MAX_FUZZ_TIME).orElse("60")
 val localFuzzReceiptFile = layout.projectDirectory.file(".pitest-history/local-fuzz.tsv")
+tasks.named<HardeningHelpTask>("hardeningHelp") { lastFuzzReceipt.set(localFuzzReceiptFile) }
 val localFuzzReceiptRunning = layout.projectDirectory.file(".pitest-history/local-fuzz.running")
 val localFuzzReceiptLock = layout.projectDirectory.file(".pitest-history/local-fuzz.lock")
 // One-release transition cleanup. Old receipts must not remain plausible beside the
@@ -2532,7 +2534,8 @@ val fuzzAll = tasks.register("fuzzAll") {
           trustedProjectDirectory, runningFile, "session\t$sessionId\n")
       logger.lifecycle(
           "fuzzAll: started ${names.get().size} target(s) in project '$campaignProjectPath'; " +
-              "up to $parallelTargets concurrently across selected projects")
+              "up to $parallelTargets concurrently across selected projects; " +
+              LocalFuzzFigures.startLineBudget(names.get().size, seconds, parallelTargets))
     } catch (failure: Exception) {
       val reason = failure.message ?: failure::class.java.simpleName
       session.refuse(campaignProjectPath, expectedTargets, reason)
@@ -2599,7 +2602,7 @@ val fuzzAllComplete = tasks.register("fuzzAllComplete") {
     }
     val observations = session.requireObservations(receiptProjectPath, names.get())
     val receipt = buildString {
-      appendLine("schema\t5")
+      appendLine("schema\t${LocalFuzzFigures.RECEIPT_SCHEMA}")
       appendLine("project\t$receiptProjectPath")
       appendLine("pluginSha256\t$appliedPluginSha256")
       appendLine("maxFuzzTimeSeconds\t${maxTime.get()}")
