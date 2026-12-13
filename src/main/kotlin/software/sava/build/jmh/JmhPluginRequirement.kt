@@ -189,8 +189,7 @@ internal object JmhPluginRequirement {
   private fun missingMessage(): String =
     "$FEATURE configures $PLUGIN but does not ship it, and none is declared where the feature can see it. " +
       "${declareWhere()} The feature is ${compiledAgainst()}; the Plugin Portal serves the plugin unsigned, so a strict " +
-      "dependency verification policy pins the checksums of its jar, module metadata, marker POM and, for IDE sync, " +
-      "sources jar."
+      "dependency verification policy pins the checksums of its jar, module metadata and marker POM."
 
   private fun declaredBelowMessage(): String =
     "$FEATURE found $PLUGIN on this project's classpath but not on the one the feature loads from, where the " +

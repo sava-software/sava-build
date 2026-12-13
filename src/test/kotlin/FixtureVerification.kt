@@ -31,8 +31,9 @@ import java.util.Properties
  * FixtureVerificationTest runs the guard's rules over what is installed.
  *
  * What a fixture serves itself is unsigned: the plugin's test publication, and the stub modules a
- * test writes. No policy may exempt those (the guard refuses a `<trust>` entry and a pin of the test
- * publication, and the jar changes with every edit), so this signs them. Each test JVM makes one
+ * test writes. No policy may exempt those, but for a sources jar the sources-jar exemption
+ * matches (the guard refuses every other `<trust>` entry, and a pin of the test publication, and
+ * the jar changes with every edit), so this signs them. Each test JVM makes one
  * OpenPGP key, holds its private half in memory only, signs a copy of the test publication
  * ([pluginRepository]) and whatever a test hands to [signRepository], and [install] trusts that key
  * for the groups in [LOCAL_GROUPS]. A key nobody else holds vouches for nothing else.
@@ -155,13 +156,14 @@ object FixtureVerification {
 
   /**
    * Installs the fixture policy in the build rooted at [projectDir]: the three policy files, with
-   * this run's key added for the local groups, and the declaration in `gradle.properties`. A file
+   * this run's key added for the local groups (and, with [sourcesExemption], [SOURCES_EXEMPTION]),
+   * and the declaration in `gradle.properties`. A file
    * that already has these bytes is left alone, so a second call changes nothing a fixture's git
    * tree or the configuration cache could see. Called before a fixture commits its tree and before
    * its first build; [savaBuildRunner] checks that it was.
    */
-  fun install(projectDir: File) {
-    writeIfChanged(File(projectDir, METADATA), metadata)
+  fun install(projectDir: File, sourcesExemption: Boolean = false) {
+    writeIfChanged(File(projectDir, METADATA), if (sourcesExemption) exemptingMetadata else metadata)
     writeIfChanged(File(projectDir, KEYRING), keyring)
     writeIfChanged(File(projectDir, VERSION_SCOPED_KEYS), resource("version-scoped-keys.txt"))
     val properties = File(projectDir, "gradle.properties")
@@ -181,7 +183,7 @@ object FixtureVerification {
     fun holds(path: String, text: String) = File(projectDir, path).let { it.isFile && it.readText() == text }
     val properties = File(projectDir, "gradle.properties").takeIf { it.isFile }
       ?.let { file -> Properties().apply { file.reader().use(::load) } } ?: return false
-    return holds(METADATA, metadata) && holds(KEYRING, keyring) && holds(VERSION_SCOPED_KEYS, resource("version-scoped-keys.txt")) &&
+    return (holds(METADATA, metadata) || holds(METADATA, exemptingMetadata)) && holds(KEYRING, keyring) && holds(VERSION_SCOPED_KEYS, resource("version-scoped-keys.txt")) &&
       properties.getProperty(MODE) == "strict" && properties.getProperty("systemProp.$MODE") == null
   }
 
@@ -196,6 +198,16 @@ object FixtureVerification {
       appendLine("         </trusted-key>")
     }
     reviewed.replace(close, local + close)
+  }
+
+  /** The one exemption the guard allows. */
+  const val SOURCES_EXEMPTION = "<trust file=\".*-sources[.]jar\" regex=\"true\"/>"
+
+  /** [metadata] with [SOURCES_EXEMPTION] where Gradle's write run puts it, after the key-server setting. */
+  private val exemptingMetadata: String by lazy {
+    val servers = "      <key-servers enabled=\"false\"/>\n"
+    check(metadata.split(servers).size == 2) { "the fixture policy has no single key-servers line" }
+    metadata.replace(servers, "$servers      <trusted-artifacts>\n         $SOURCES_EXEMPTION\n      </trusted-artifacts>\n")
   }
 
   private val keyring: String by lazy {

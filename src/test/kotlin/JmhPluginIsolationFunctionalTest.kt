@@ -117,6 +117,8 @@ class JmhPluginIsolationFunctionalTest {
       "software.sava.build.feature.jmh configures the JMH Gradle plugin (me.champeau.jmh) but does not ship it, and none is declared where the feature can see it",
       JmhPluginRequirement.dependency(),
     )
+    assertTrue(result.output.contains("a strict dependency verification policy pins the checksums of its jar, module metadata and marker POM."), result.output)
+    assertFalse(result.output.contains("sources jar"), result.output)
     // What an apply of the id by the feature itself would have said instead.
     assertFalse(result.output.contains("Plugin with id '${JmhPluginRequirement.PLUGIN_ID}' not found"), result.output)
   }

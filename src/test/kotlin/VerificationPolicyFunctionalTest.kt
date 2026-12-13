@@ -77,6 +77,17 @@ class VerificationPolicyFunctionalTest {
     metadata.writeText(text.replace(from, to))
   }
 
+  private val exemption = "<trust file=\".*-sources[.]jar\" regex=\"true\"/>"
+
+  /** The fixture's copy of this repository's policy with the sources-jar exemption, or without it, whichever it carries now. */
+  private fun exempt(present: Boolean) {
+    val stripped = metadata.readText().replace(Regex("""\s*<trusted-artifacts>\s*${Regex.escape(exemption)}\s*</trusted-artifacts>"""), "")
+    metadata.writeText(stripped)
+    if (present) {
+      mutate("<key-servers enabled=\"false\"/>", "<key-servers enabled=\"false\"/>\n      <trusted-artifacts>\n         $exemption\n      </trusted-artifacts>")
+    }
+  }
+
   private fun runner(vararg arguments: String) = savaBuildRunnerWithOwnPolicy(fixtureDir, *arguments)
 
   private fun run(vararg arguments: String): BuildResult = runner(*arguments).build()
@@ -316,6 +327,42 @@ class VerificationPolicyFunctionalTest {
   }
 
   @Test
+  fun `the sources-jar exemption passes, and a policy without it may still pin a sources jar`() {
+    writeFixture()
+    exempt(present = true)
+    val exempting = run("verificationPolicy")
+    assertEquals(TaskOutcome.SUCCESS, exempting.task(":verificationPolicy")?.outcome, exempting.output)
+    exempt(present = false)
+    mutate(
+      "<components>",
+      "<components>\n      <component group=\"org.example\" name=\"lib\" version=\"1\"><artifact name=\"lib-1-sources.jar\">" +
+        "<sha256 value=\"${"ab".repeat(32)}\" origin=\"test\" reason=\"Artifact is not signed\"/></artifact></component>"
+    )
+    val pinning = run("verificationPolicy")
+    assertEquals(TaskOutcome.SUCCESS, pinning.task(":verificationPolicy")?.outcome, pinning.output)
+  }
+
+  @Test
+  fun `another trust entry is refused alone and beside the exemption, and the exemption once only`() {
+    val other = "<trust group=\"org.example\" name=\"thing\"/>"
+    val allowed = "The one exemption a policy may carry is $exemption"
+    for (beside in listOf(false, true)) {
+      writeFixture()
+      exempt(present = beside)
+      mutate("<key-servers enabled=\"false\"/>", "<key-servers enabled=\"false\"/>\n      <trusted-artifacts>$other</trusted-artifacts>")
+      val result = fails("verificationPolicy")
+      assertProblem(result, "$other in verification-metadata/configuration/trusted-artifacts exempts")
+      assertProblem(result, allowed)
+    }
+    writeFixture()
+    exempt(present = true)
+    mutate("<key-servers enabled=\"false\"/>", "<key-servers enabled=\"false\"/>\n      <trusted-artifacts>$exemption</trusted-artifacts>")
+    val twice = fails("verificationPolicy")
+    assertProblem(twice, "$exemption appears 2 times")
+    assertProblem(twice, allowed)
+  }
+
+  @Test
   fun `ignored keys, exemptions, per-artifact keys, weak digests and pins of the local test publication are rejected`() {
     writeFixture()
     mutate(
@@ -334,7 +381,7 @@ class VerificationPolicyFunctionalTest {
     )
     val result = fails("verificationPolicy")
     assertProblem(result, "<ignored-key id=\"ABCDEF0123456789\"> skips that key's signatures")
-    assertProblem(result, "<trusted-artifacts> entry group=\"org.example\" name=\"thing\" exempts")
+    assertProblem(result, "<trust group=\"org.example\" name=\"thing\"/> in verification-metadata/configuration/trusted-artifacts exempts")
     assertProblem(result, "<pgp value=\"0123456789ABCDEF0123456789ABCDEF01234567\"> trusts a key for org.example:parent:1 only")
     assertProblem(result, "<sha1> on org.example:weak:1 weak-1.jar pins a digest with known collisions")
     assertProblem(result, "component software.sava:sava-build:0.0.0-test pins the unsigned local test publication")

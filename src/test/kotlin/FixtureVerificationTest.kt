@@ -38,6 +38,14 @@ class FixtureVerificationTest {
   }
 
   @Test
+  fun `the policy installed with the sources-jar exemption keeps the guard's rules and counts as installed`() {
+    FixtureVerification.install(dir, sourcesExemption = true)
+    assertTrue(File(dir, "gradle/verification-metadata.xml").readText().contains(FixtureVerification.SOURCES_EXEMPTION))
+    assertEquals(emptyList<String>(), VerificationPolicyRules.problems(dir, emptyList()))
+    assertTrue(FixtureVerification.installedIn(dir))
+  }
+
+  @Test
   fun `a second install changes no file`() {
     FixtureVerification.install(dir)
     fun state() = dir.walkTopDown().filter { it.isFile }.associate { it.relativeTo(dir).path to (it.lastModified() to it.readText()) }

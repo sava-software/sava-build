@@ -102,6 +102,140 @@ class FixtureVerificationFunctionalTest {
     assertTrue(runner().build().output.contains("RESOLVED edited-1.0.jar"))
   }
 
+  /** A component whose POM marks Gradle module metadata, with a library, a sources and a javadoc variant; [sources] is the sources variant's file. */
+  private fun gradleModule(name: String, sources: String = "$name-1.0-sources.jar") {
+    val version = File(repository, "org/example/$name/1.0").apply { mkdirs() }
+    File(version, "$name-1.0.pom").writeText(
+      "<project><!-- do_not_remove: published-with-gradle-metadata --><modelVersion>4.0.0</modelVersion>" +
+        "<groupId>org.example</groupId><artifactId>$name</artifactId><version>1.0</version></project>\n"
+    )
+    fun variant(variant: String, attributes: String, file: String) =
+      "{\"name\":\"$variant\",\"attributes\":{$attributes,\"org.gradle.dependency.bundling\":\"external\",\"org.gradle.usage\":\"java-runtime\"}," +
+        "\"files\":[{\"name\":\"$file\",\"url\":\"$file\"}]}"
+    fun documentation(type: String) = "\"org.gradle.category\":\"documentation\",\"org.gradle.docstype\":\"$type\""
+    File(version, "$name-1.0.module").writeText(
+      "{\"formatVersion\":\"1.1\",\"component\":{\"group\":\"org.example\",\"module\":\"$name\",\"version\":\"1.0\"},\"variants\":[" +
+        variant("runtimeElements", "\"org.gradle.category\":\"library\",\"org.gradle.libraryelements\":\"jar\"", "$name-1.0.jar") + "," +
+        variant("sourcesElements", documentation("sources"), sources) + "," +
+        variant("javadocElements", documentation("javadoc"), "$name-1.0-javadoc.jar") + "]}\n"
+    )
+    listOf("$name-1.0.jar", sources, "$name-1.0-javadoc.jar").forEach { File(version, it).writeText("org.example:$name:1.0 $it") }
+  }
+
+  /** A POM-backed component with a jar, a sources jar, a javadoc jar and each of [extra]. */
+  private fun pomModule(name: String, vararg extra: String) {
+    val version = module("org.example", name).parentFile
+    (listOf("$name-1.0-sources.jar", "$name-1.0-javadoc.jar") + extra).forEach { File(version, it).writeText("org.example:$name:1.0 $it") }
+  }
+
+  /** Signs the repository, all but [unsigned] in the version directory of the component [name]. */
+  private fun signAllBut(name: String, unsigned: String) {
+    FixtureVerification.signRepository(repository)
+    val signature = File(repository, "org/example/$name/1.0/$unsigned.asc")
+    check(signature.delete()) { "no signature of $unsigned to remove" }
+  }
+
+  /**
+   * A fixture that resolves [dependency] as a JVM library and prints the files of its variant, or,
+   * with [docs], of the documentation variant of that type, the way an IDE asks for sources.
+   */
+  private fun writeVariantFixture(dependency: String, docs: String? = null, exemption: Boolean = true) {
+    FixtureVerification.install(fixtureDir, sourcesExemption = exemption)
+    writeFixture(dependency)
+    val files = if (docs == null) "probe.incoming.files" else
+      """probe.incoming.artifactView {
+            withVariantReselection()
+            attributes {
+              attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.DOCUMENTATION))
+              attribute(DocsType.DOCS_TYPE_ATTRIBUTE, objects.named("$docs"))
+            }
+          }.files"""
+    File(fixtureDir, "build.gradle.kts").writeText(
+      """
+        plugins { `jvm-ecosystem` }
+        val probe = configurations.create("probe") {
+          attributes {
+            attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+            attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.LIBRARY))
+          }
+        }
+        dependencies { probe("$dependency") }
+        tasks.register("resolveProbe") {
+          val files = $files
+          doLast { files.files.forEach { println("RESOLVED " + it.name) } }
+        }
+      """.trimIndent() + "\n"
+    )
+  }
+
+  private fun assertResolved(result: BuildResult, file: String) {
+    assertTrue(result.output.contains("RESOLVED $file\n"), result.output)
+    assertFalse(result.output.contains("Dependency verification failed"), result.output)
+  }
+
+  @Test
+  fun `under the sources-jar exemption an unsigned sources jar of module metadata resolves, and its jar, metadata, javadoc jar and a near miss are still refused`() {
+    gradleModule("gm-sources")
+    signAllBut("gm-sources", "gm-sources-1.0-sources.jar")
+    writeVariantFixture("org.example:gm-sources:1.0", docs = "sources")
+    assertResolved(runner().build(), "gm-sources-1.0-sources.jar")
+    // the negative control: the same sources jar without the exemption
+    writeVariantFixture("org.example:gm-sources:1.0", docs = "sources", exemption = false)
+    assertRefused(runner().buildAndFail(), "gm-sources-1.0-sources.jar (org.example:gm-sources:1.0)")
+    for ((name, unsigned, docs) in listOf(
+      Triple("gm-jar", "gm-jar-1.0.jar", null),
+      Triple("gm-metadata", "gm-metadata-1.0.module", "sources"),
+      Triple("gm-javadoc", "gm-javadoc-1.0-javadoc.jar", "javadoc"),
+    )) {
+      gradleModule(name)
+      signAllBut(name, unsigned)
+      writeVariantFixture("org.example:$name:1.0", docs = docs)
+      assertRefused(runner().buildAndFail(), "$unsigned (org.example:$name:1.0)")
+    }
+    // the dot is literal: a file that a bare . would let through
+    gradleModule("gm-near", sources = "gm-near-1.0-sources-jar")
+    signAllBut("gm-near", "gm-near-1.0-sources-jar")
+    writeVariantFixture("org.example:gm-near:1.0", docs = "sources")
+    assertRefused(runner().buildAndFail(), "gm-near-1.0-sources-jar (org.example:gm-near:1.0)")
+  }
+
+  @Test
+  fun `under the sources-jar exemption an unsigned sources jar of a POM resolves, and its jar, POM, javadoc jar and near misses are still refused`() {
+    pomModule("pom-sources")
+    signAllBut("pom-sources", "pom-sources-1.0-sources.jar")
+    writeVariantFixture("org.example:pom-sources:1.0", docs = "sources")
+    assertResolved(runner().build(), "pom-sources-1.0-sources.jar")
+    // the negative control: the same sources jar without the exemption
+    writeVariantFixture("org.example:pom-sources:1.0", docs = "sources", exemption = false)
+    assertRefused(runner().buildAndFail(), "pom-sources-1.0-sources.jar (org.example:pom-sources:1.0)")
+    for ((name, unsigned, docs) in listOf(
+      Triple("pom-jar", "pom-jar-1.0.jar", null),
+      Triple("pom-metadata", "pom-metadata-1.0.pom", "sources"),
+      Triple("pom-javadoc", "pom-javadoc-1.0-javadoc.jar", "javadoc"),
+    )) {
+      pomModule(name)
+      signAllBut(name, unsigned)
+      writeVariantFixture("org.example:$name:1.0", docs = docs)
+      assertRefused(runner().buildAndFail(), "$unsigned (org.example:$name:1.0)")
+    }
+    // the match is of the whole file name, case and ending included
+    for ((classifier, file) in listOf(":Sources" to "Sources.jar", ":source" to "source.jar", ":sources@zip" to "sources.zip")) {
+      val name = "pom-near-" + file.replace('.', '-').lowercase()
+      pomModule(name, "$name-1.0-$file")
+      signAllBut(name, "$name-1.0-$file")
+      writeVariantFixture("org.example:$name:1.0$classifier")
+      assertRefused(runner().buildAndFail(), "$name-1.0-$file (org.example:$name:1.0)")
+    }
+  }
+
+  @Test
+  fun `under the sources-jar exemption a sources-classifier dependency resolves unverified, the limit the exemption accepts`() {
+    pomModule("classified")
+    signAllBut("classified", "classified-1.0-sources.jar")
+    writeVariantFixture("org.example:classified:1.0:sources")
+    assertResolved(runner().build(), "classified-1.0-sources.jar")
+  }
+
   /** The fixture as an own-policy class has it: nothing of the fixture policy, and no declaration. */
   private fun withoutFixturePolicy() {
     File(fixtureDir, "gradle").deleteRecursively()

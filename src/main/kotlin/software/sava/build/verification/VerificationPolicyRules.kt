@@ -41,6 +41,14 @@ object VerificationPolicyRules {
     "file's one <sha256>, whose reason begins \"$REVIEWED_REASON\" ($README Adopting and updating, step 2, says which files, " +
     "where each checksum comes from, and to enter them before the rule goes). sava-build carries the list of these keys, and a " +
     "repository names one more by writing $MUST_NOT_VOUCH after its fingerprint in $VERSION_SCOPED_KEYS."
+  /**
+   * The one `<trust>` a policy may carry, by the owner's decision of 2026-12-11: Gradle's documented
+   * exemption of sources jars, which an IDE sync asks for, from dependency verification.
+   */
+  private const val SOURCES_EXEMPTION = "<trust file=\".*-sources[.]jar\" regex=\"true\"/>"
+  private val SOURCES_EXEMPTION_ATTRIBUTES = mapOf("file" to ".*-sources[.]jar", "regex" to "true")
+  private const val ONLY_EXEMPTION = "The one exemption a policy may carry is $SOURCES_EXEMPTION, once, with no other " +
+    "attribute and nothing inside, directly in the <trusted-artifacts> of <configuration>; pin anything else, or trust it by key."
   /** Gradle refuses any other value when the build starts, before this guard runs. */
   private val MODES = setOf("strict", "lenient", "off")
   /** The settings Gradle reads from an element's text, in the order its reader asks which one is open. */
@@ -238,8 +246,26 @@ object VerificationPolicyRules {
       "a checksum alone cannot tell a publisher's artifact from a substitute.")
     requireExactly("keyring-format", "<keyring-format>armored</keyring-format>", "the reviewed keyring is $KEYRING.")
     requireExactly("key-servers", "<key-servers enabled=\"false\"/>", "keys come from the committed keyring, never from a key server.")
-    elements("trust").forEach {
-      problems += "<trusted-artifacts> entry ${it.attributesText()} exempts artifacts from signature verification; pin or trust them by key instead."
+    // Gradle reads an entry wherever a <trusted-artifacts> is open, by the names its element and
+    // attributes are written with, and its regex flag in any case. So the exemption is held to one
+    // shape here: the element's qualified name, its place, and every attribute by qualified name
+    // and decoded value.
+    fun Element.written() = (0 until attributes.length).map { attributes.item(it) }
+      .joinToString("", "<$nodeName", if (hasChildNodes()) ">...</$nodeName>" else "/>") { " ${it.nodeName}=\"${it.nodeValue}\"" }
+    val (exemptions, others) = elements("trust").partition { trust ->
+      val container = trust.parentNode as? Element
+      val configuration = container?.parentNode as? Element
+      trust.nodeName == "trust" && !trust.hasChildNodes() &&
+        (0 until trust.attributes.length).map { trust.attributes.item(it) }.associate { it.nodeName to it.nodeValue } == SOURCES_EXEMPTION_ATTRIBUTES &&
+        container?.nodeName == "trusted-artifacts" && configuration?.nodeName == "configuration" &&
+        configuration.parentNode === document.documentElement && document.documentElement.nodeName == "verification-metadata"
+    }
+    others.forEach { trust ->
+      val path = generateSequence(trust.parentNode) { it.parentNode }.filterIsInstance<Element>().map { it.nodeName }.toList().asReversed()
+      problems += "${trust.written()} in ${path.joinToString("/")} exempts what it matches from dependency verification. $ONLY_EXEMPTION"
+    }
+    if (exemptions.size > 1) {
+      problems += "$SOURCES_EXEMPTION appears ${exemptions.size} times. $ONLY_EXEMPTION"
     }
     // A regeneration run with -PsavaBuildLocalRepo pins the unsigned local test publication.
     // (Key ids need no rule: Gradle refuses to read a trusted-key id shorter than 160 bits.)
@@ -397,8 +423,8 @@ object VerificationPolicyRules {
       }
     }
     // An entry that kept its reviewed checksum and lost its ignored key is, as a rule, a file
-    // Gradle refuses, as signed by a key the policy does not trust, and for a sources jar only
-    // the IDE's sync would say so. (An entry whose ignored keys were each found wanting is
+    // Gradle refuses, as signed by a key the policy does not trust. (An entry whose ignored keys
+    // were each found wanting is
     // reported above.) The entry is the one Gradle has open when it meets the checksum, in
     // elements named as Gradle matches them, and it ignores a key when its own <ignored-keys>
     // holds one. Which key signed the file the entry no longer says, so a key ignored for every
