@@ -2297,7 +2297,9 @@ corpus** — deleting every seed is exactly the rot the replay exists to
 catch, so it cannot pass silently. Repos carrying hand-written replay
 classes can delete them once nothing in them exceeds that. Where a seed came
 from is said in the commit that adds it, and what a seed is meant to prove is
-pinned by a test. Notes stay out of the corpus directory, where a file would
+pinned by a test. A seed test is done when it checks what the seed is named
+for and one alteration that breaks that fails it; the commit says what was
+left unpinned. Notes stay out of the corpus directory, where a file would
 itself be fed to the harness as a seed.
 
 A target that declares **no** `seedCorpus` gets none of that, and used to get
