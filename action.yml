@@ -69,11 +69,11 @@ runs:
     # The eMudhra incident's trust checks (CVE-2026-91403) of .github/actions/setup-checked-jdk, run
     # from this action's own checkout: $GITHUB_ACTION_PATH is this action at the caller's ref, so a
     # caller pinned by SHA stays pinned, where a nested `uses` of the wrapper would resolve
-    # sava-build's main (release-please.yml, a reusable workflow with no such path, uses it at
-    # @main). Before the checkout, which git fetches over the OS store on a Linux runner: the roots
-    # are distrusted there first, then the runner JDK that oracle-actions/setup-java downloads with
-    # is checked, once for both installs; each installed JDK is checked below. SetupCheckedJdkPinTest
-    # ties the pins and the scripts here to the wrapper's.
+    # sava-build's main. Before the checkout, which git fetches over the OS store on a Linux
+    # runner: the roots are distrusted there first, then the runner JDK that
+    # oracle-actions/setup-java downloads with is checked, once for both installs; each installed
+    # JDK is checked below. SetupCheckedJdkPinTest ties the pins and the scripts here to the
+    # wrapper's.
     # The inputs by shape, before anything runs (input-shape.sh says what shape): a value that
     # is present is refused here by name; an empty one is left to the version step after the
     # checkout, which fills it from gradle/sava.properties for a pull request from a fork and

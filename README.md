@@ -488,11 +488,9 @@ After each install it checks the installed JDK. Java 21 is the floor of the vers
 installs, since that check compiles with the installed JDK. Its
 last step warns when the repository has no `gradle/verification-metadata.xml`, or one that does
 not verify both checksums and signatures (see [Verifying sava artifacts](#verifying-sava-artifacts)).
-The reusable `release-please.yml` installs through `.github/actions/setup-checked-jdk@main`,
-which follows this repository's `main` whatever ref a caller names for the workflow, and now
-needs `JAVA_VERSION` and `JDK_SRC` set (an empty value is refused by name). Out of reach of all
-this: the runner fetches the actions themselves at job setup, before any step and so over the
-unfixed store, and Node-based actions such as `setup-gradle` use Node's bundled store.
+Out of reach of all this: the runner fetches the actions themselves at job setup, before any
+step and so over the unfixed store, and Node-based actions such as `setup-gradle` use Node's
+bundled store.
 `action_self_test.yml` runs the action from this repository with two different JDK versions on
 every change to the action files and weekly, the path a run whose two versions agree skips.
 Every check of the plugin, on a push to `main`, on a pull request and on a release tag, runs a
@@ -513,14 +511,7 @@ Reusable workflows (all use the composite action and the repository variables
 Both publishing workflows run only for a tag that is a plain `X.Y.Z` version and, in a
 release-please repository, the version the tagged commit's manifest names (pass `manifest-file`
 when release-please.yml is given one), which no edit made while the tag was cut can change.
-The release-please guard reads a release pull request before Release Please reads it again, so
-someone able to edit that pull request in between could still have a tag and a GitHub release
-created; this check keeps such a tag from being published. The guard also reads the commit
-overrides in the merged pull requests' bodies before Release Please does, so a merged pull
-request's author editing one in between could steer the version of the release pull request
-Release Please then writes; the guard's version check (a release pull request's version must
-be the one its commits give, up to its merge for a merged one, under `always-bump-patch`, `release-as` or a `Release-As`
-footer, the cases it computes) refuses that pull request on its next run. Every expression reaches their scripts through environment
+Every expression reaches their scripts through environment
 variables, since release-please takes the tag from the merged release PR's title. Each runs `check` through
 [release-check.yml](.github/workflows/release-check.yml), a separate workflow passed only
 `READ_SAVA_PACKAGES`, so no publishing secret is in its secrets context. GitHub's docs say
@@ -1723,91 +1714,14 @@ list, which link it.
 Releasing is Release Please plus the ordinary check:
 
 1. Land changes on `main`; a green `Gradle Check` lets Release Please open or refresh its
-   draft release pull request (`always-bump-patch`), once the commit guard below passes.
-2. Review the CHANGELOG, mark the pull request ready, and squash-merge it. While the
-   commit guard is red the pull request is not refreshed: restate the flagged commit first,
-   then merge, or the commits pushed since the run went red are missing from the notes.
+   draft release pull request (`always-bump-patch`).
+2. Review the CHANGELOG, mark the pull request ready, and squash-merge it.
 3. The merge is tagged by Release Please, and the tag-triggered workflow re-runs `check`
    without the Gradle build cache in a separate workflow that holds no publishing secret,
    then, in a job that runs no tests and uses no Gradle cache, publishes to GitHub Packages
    and attests build provenance with GitHub's native `actions/attest` — verifiable by
    consumers through the `software.sava.build.check.attestations` feature or
    `gh attestation verify`.
-
-Release Please reads commits through the GitHub API and drops, at debug level, every
-message its parser cannot read, `BREAKING CHANGE` footer included, while the run stays
-green: sava 1d846b0 was released without its breaking note because a body line beginning
-with `Arrays.compare(a.toByteArray(), b.toByteArray())` was read as a `type(scope)`
-header. So the reusable [release-please.yml](.github/workflows/release-please.yml) first
-checks out the branch with full history, sets up the repository's JDK, and runs
-[release-please-guard](.github/actions/release-please-guard): a Java program the action
-compiles there, since a composite action runs without a build, which rules out Kotlin and
-the plugin jar. It parses every commit since the manifest version's tag (on a release-merge
-run, before that tag exists, since the nearest earlier tag in the configured spelling) with
-a port of the grammar Release Please uses (`@conventional-commits/parser` 0.4.1, as
-release-please 17.6, the version `release-please-action` bundles, drives it; bump the port
-with the action, against the golden corpus under `src/guardTest/resources`, which was
-recorded from the JavaScript original over every commit message of the sava repositories),
-split the way Release Please splits a squashed message, and fails the run naming any commit
-whose header line parses but whose message does not, with the parser's own position.
-Messages whose header is not a conventional commit (merges, imports, git's default
-`Revert "..."` subject) are notices only, since Release Please ignores them by design; a
-commit that `exclude-paths` keeps out of the notes, an empty commit included, is skipped as
-Release Please skips it. The remedy for a flagged commit already on `main` is a commit that
-restates its header, body and footers in parseable form and ends with the footer
-`Restates: <sha>` (an empty commit, unless `exclude-paths` is configured, which excludes
-empty commits); the guard then reports the original as a notice. The guard parses no more
-than 2,000 lines of body text (Release Please's parser fails at a few thousand), in a message
-or in a footer Release Please re-reads as a commit; past that it refuses the commit, since
-Release Please may read on, a `Release-As` footer included: a commit pushed directly takes
-the `Restates` remedy, one a pull request brought needs a shorter message in that pull
-request's `BEGIN_COMMIT_OVERRIDE` block instead. The guard reads each commit
-as Release Please reads it: with the pull request the commit belongs to (asked of GitHub in
-one GraphQL query per hundred commits), whose `BEGIN_COMMIT_OVERRIDE` block, when its body
-carries one, replaces the commit message.
-
-A `Release-As` footer sets the next version outright, and Release Please reads it from any
-commit since the last release, a squash-merged pull request's included, from a pull
-request's commit override as much as from the commit itself, and from a footer's
-continuation line as much as from a footer of its own, taking the newest. The guard finds
-the footer Release Please would take (the config's `release-as` wins over every footer) in
-the commits as Release Please reads them: a commit pushed to the branch directly sets the
-version, and one that belongs to a pull request fails the run, since a pull request may not
-choose the version. The remedy is a newer commit pushed directly with the intended footer
-(an empty commit will do, unless `exclude-paths` is configured, which excludes empty
-commits), or `release-as` in the config. A footer that is not a plain `X.Y.Z` version, or
-one Release Please cannot read at all, is a warning before Release Please acts on it.
-
-The guard also checks the release Release Please is about to cut from each release pull
-request, since the publishing workflows refuse a tag that is not a plain `X.Y.Z` version.
-Release Please tags a merged release pull request with the version in its title, unless its
-body parses into more than one release section, when the body's version wins, and it reads
-the body from a branch file instead when the body carries its overflow message; the sections
-are HTML `details` elements found by an HTML parser, after a parse, serialize and parse again
-that decodes escaped markup. Rather than predict that parse, the guard refuses a body whose
-notes hold the markup a section is made of, as a tag or in any escaped spelling, or the
-overflow message, and then requires the title's version (the body's single section's, for a
-grouped title that names none) to be a plain `X.Y.Z` version, the one the pull request
-wrote into the manifest at its own commit, and the one the commits give (those up to its merge,
-under the config as of its merge, for a merged one): the config's
-`release-as`, else the `Release-As` footer Release Please takes, else, under
-`always-bump-patch`, the patch bump of the last release (under another versioning strategy,
-or before a first release, that last part goes unchecked). A commit the guard would not read
-to its end may carry the footer Release Please takes: one pushed directly leaves that part
-unchecked, while a pull request's commit that carries or may carry it, with no footer the
-guard did read deciding the version first, refuses the release, since a pull request may not
-choose the version. A merged release pull request about to be tagged
-fails the run; an open one, checked as if merged, is a warning, so Release Please keeps
-running and can rewrite it once the source is fixed. A release pull request merged before
-Release Please refreshed it for a newer footer or config is refused the same way, since its
-title names a version its own commits do not give: remove the label, and Release Please
-builds the next one afresh. A merged release pull request whose merge commit the checkout
-does not have (the merge landed after the checkout fetched, or sits on no branch) is refused
-too, since the commits it was built from cannot be read from there: run the workflow from the
-branch's current head once it has the merge. A body that overflows GitHub's limit
-is refused too, a legitimate one included; the remedy is to edit the merged pull request's
-body and re-run. The `guardTest` suite builds scratch repositories for each of these rules
-and stands in for the GitHub API with a local server; it runs under `check`.
 
 Batch fixes and release on a cadence, not per fix: every release is re-adopted across
 the fleet, so each one starts about ten adoption passes.
