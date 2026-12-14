@@ -1,3 +1,4 @@
+import org.gradle.testkit.runner.TaskOutcome
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -578,7 +579,39 @@ class HardeningRatchetEvidenceFunctionalTest : HardeningRatchetFunctionalFixture
   }
 
   @Test
-  fun `Debt waits for a recompile in the same run before it judges a declined exclusion`() {
+  fun `Debt waits for a recompile in the same run before it judges the class tree`() {
+    writeFixture(
+      encodingTargets = listOf("com.example.*"),
+      encodingExcludes = listOf("com.example.gen.*", "com.example.Legacy*"),
+      extraSuites = """
+          mutation.register("declining") {
+            targetClasses = listOf("com.example.*")
+            excludedClasses = listOf("com.example.gen.*", "com.example.Legacy*", "com.example.Codec")
+            targetTests = "com.example.*Test*"
+            declineExclusionAudit(
+              "com.example.gen.*",
+              "generated bindings; their generator's own suites carry them"
+            )
+          }
+      """.trimIndent()
+    )
+    listOf("com.example.gen.Binding", "com.example.LegacyCodec")
+        .forEach(::writeProductionClassSource)
+
+    // Debt is named first, so only an ordering puts the recompile ahead of it
+    val result = runner("pitestDecliningDebt", "compileForPitest").build()
+    val order = result.tasks.map { it.path }
+    assertTrue(
+      order.indexOf(":compileForPitest") in 0 until order.indexOf(":pitestDecliningDebt"),
+      "Debt did not wait for the recompile: $order"
+    )
+    // what only the recompiled tree can tell it: the swallowed class, and the record that matches one
+    assertTrue(result.output.contains("com.example.LegacyCodec"), result.output)
+    assertFalse(result.output.contains("declineExclusionAudit record(s) match no swallowed"), result.output)
+  }
+
+  @Test
+  fun `Debt judges no declined exclusion over the class tree a failed recompile left`() {
     writeFixture(
       encodingTargets = listOf("com.example.*"),
       encodingExcludes = listOf("com.example.gen.*"),
@@ -595,14 +628,23 @@ class HardeningRatchetEvidenceFunctionalTest : HardeningRatchetFunctionalFixture
       """.trimIndent()
     )
     writeProductionClassSource("com.example.gen.Binding")
-    // the class tree as the recompile's first action leaves it: there, and holding nothing yet
-    File(fixtureDir, "build/mutation-classes").mkdirs()
+    val stale = "declineExclusionAudit record(s) match no swallowed"
+    val joint = arrayOf("pitestDecliningDebt", "mutationOwnershipAudit", "--continue")
+    runner("compileForPitest").build()
+    val clean = runner(*joint).build().output
+    assertFalse(clean.contains(stale), clean)
 
-    // Debt is named first, so only an ordering puts the recompile ahead of it
-    val output = runner("pitestDecliningDebt", "compileForPitest").build().output
-    assertFalse(
-      output.contains("declineExclusionAudit record(s) match no swallowed"),
-      "Debt judged a class tree the recompile had not filled yet:\n$output"
+    File(fixtureDir, "src/main/java/com/example/Other.java")
+        .writeText("package com.example; public class Other { private int value = ; }")
+    val failed = runner(*joint).buildAndFail()
+    assertEquals(TaskOutcome.FAILED, failed.task(":compileForPitest")?.outcome, failed.output)
+    assertEquals(TaskOutcome.SUCCESS, failed.task(":pitestDecliningDebt")?.outcome, failed.output)
+    val alone = runner("pitestDecliningDebt").build().output
+    assertEquals(
+      listOf(false, false),
+      listOf(failed.output.contains(stale), alone.contains(stale)),
+      "Debt called a valid record deletable, in the run whose recompile failed or alone after it:\n" +
+          "${failed.output}\n$alone"
     )
   }
 

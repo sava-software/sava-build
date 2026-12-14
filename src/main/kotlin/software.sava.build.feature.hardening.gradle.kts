@@ -5846,6 +5846,7 @@ hardening.mutation.all {
     val debtProjectDirectory = layout.projectDirectory.asFile
     val debtPitVersion = hardening.pitestVersion
     val debtClassesDir = mutationClassesDir
+    val debtRecompileStamp = mutationRecompileStamp
     val debtTargets = suite.targetClasses
     val debtExcludes = allExcludedClasses
     val debtTestSourceDirs = sourceSets.test.get().java.srcDirs
@@ -6025,12 +6026,14 @@ hardening.mutation.all {
       // run — which puts it in the quick read-only Debt surface where a plugin
       // release meets real consumer globs. Its in-run half only fired inside a
       // real 'pitest<Suite>' execution, and that blind spot shipped a release *(casebook:
-      // the partition the audit called a hole)*. Absent classes stay silent:
+      // the partition the audit called a hole)*. Absent classes stay silent, and
+      // so does a tree with no recompile stamp, which a failed recompile leaves empty:
       // nothing was scanned, and silence means "unscanned", never "clean" —
       // and like the report above, the classes may be stale; both caveats ride
       // the same rerun hint.
       val debtClasses = debtClassesDir.get().asFile
-      if (debtClasses.isDirectory) {
+      if (debtClasses.isDirectory &&
+          RecompileSourceStamp.read(debtRecompileStamp.get().asFile) != null) {
         val siblingScopes = debtSiblingTargets.get()
             .filterKeys { it != suiteName }
             .map { (sibling, targets) ->
