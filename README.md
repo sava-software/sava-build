@@ -862,7 +862,7 @@ policy and for every change to one:
         lookup's place, and without that its files are held to what the next case asks of
         a release this policy has never trusted. The line does not show every revocation
         a certificate holds: the task reads no further than the first one listed for a key
-        or for a subkey, and of a subkey the rule does not name it notes a date at most.
+        or for a subkey.
         So the whole certificate of each key to convert is read as well, from each server
         the task asks, these two unless `-PsavaBuildKeyServers` names others:
 
@@ -1281,7 +1281,7 @@ revocation and the expiry from the copies they hold, and writes
 rule still trusts fails the task, at exact versions too, and so does a key whose status a
 server left undecided, by a timeout, a refusal or an answer that is not a key: a question not
 answered is not a pass, and the run is repeated when the servers answer. An expired key, a
-key no server holds, an expired or revoked signing subkey of a current key, and a
+key no server holds, and a
 key whose expiry no server copy tells warn: publishers do sign with expired keys and Gradle
 accepts those signatures, a
 key no server holds was authenticated from the publisher's own file, and keys.openpgp.org

@@ -72,7 +72,6 @@ class KeyStatusTest {
     assertTrue(k.selfSigned)
     // as gpg --with-subkey-fingerprints prints the fixture: one cv25519 subkey, usage e
     assertEquals(listOf("55F4CCE5D8CC9AAD37C80FFEB76A0DCD39F4A836"), k.subkeys.map { it.fingerprint })
-    assertFalse(k.subkeys.single().canSign)
     assertEquals(listOf("01870AD9C9DFBB1F3502D06FB89447F3AD5E2ABF", "55F4CCE5D8CC9AAD37C80FFEB76A0DCD39F4A836"), k.fingerprints)
   }
 
@@ -171,23 +170,16 @@ class KeyStatusTest {
     assertTrue(f.fails)
     val expiredPrimary = OpenPgpKeys.PublicKey(sava.fingerprint, sava.created, now.minusSeconds(60), null, listOf(sub), sava.userIds)
     assertEquals(KeyStatus.State.EXPIRED, KeyStatus.classify(named, listOf("a" to expiredPrimary), emptyList(), now).state)
-    // the policy names the primary: an expired or revoked signing subkey is a warning on a current key, unless a server holds it renewed
+    // the policy names the primary: a subkey's expiry or revocation is not the key's
     val primary = KeyStatus.TrustedKey(sava.fingerprint, true, listOf("group=\"software.sava\""))
     val expiredSub = OpenPgpKeys.PublicKey(sava.fingerprint, sava.created, null, null,
       listOf(OpenPgpKeys.Subkey(sub.fingerprint, sub.created, now.minusSeconds(60), null)), sava.userIds)
     val stale = KeyStatus.classify(primary, listOf("a" to expiredSub), emptyList(), now)
     assertEquals(KeyStatus.State.CURRENT, stale.state)
-    assertTrue(stale.warns)
-    assertEquals(listOf("subkey ${sub.fingerprint} expired ${now.minusSeconds(60)}"), stale.subkeyNotes)
-    assertTrue(KeyStatus.describe(stale).contains("current (subkey ${sub.fingerprint} expired "), KeyStatus.describe(stale))
-    // the same subkey without an expiry on another server: renewed, so no warning (both copies read as able to sign)
-    val renewedCopy = OpenPgpKeys.PublicKey(sava.fingerprint, sava.created, null, null,
-      listOf(OpenPgpKeys.Subkey(sub.fingerprint, sub.created, null, null)), sava.userIds)
-    val renewedSub = KeyStatus.classify(primary, listOf("a" to expiredSub, "b" to renewedCopy), emptyList(), now)
-    assertFalse(renewedSub.warns, renewedSub.subkeyNotes.toString())
+    assertFalse(stale.warns)
     val revokedSubOnPrimary = KeyStatus.classify(primary, listOf("a" to revokedSub), emptyList(), now)
     assertEquals(KeyStatus.State.CURRENT, revokedSubOnPrimary.state)
-    assertEquals(listOf("subkey ${sub.fingerprint} revoked ${now.minusSeconds(60)}"), revokedSubOnPrimary.subkeyNotes)
+    assertFalse(revokedSubOnPrimary.warns)
     // a copy that does not carry the fingerprint at all is an error, which leaves the key undecided
     val wrong = KeyStatus.classify(named, emptyList(), listOf("a returned a key block that does not carry ${sub.fingerprint}"), now)
     assertEquals(KeyStatus.State.UNDECIDED, wrong.state)
@@ -255,8 +247,8 @@ class KeyStatusTest {
     val f = KeyStatus.classify(KeyStatus.TrustedKey(current.fingerprint, true, listOf("group=\"x\"")), listOf("https://a" to current), emptyList(), now)
     val lines = KeyStatus.receipt(listOf(f), now).lines().filter { it.isNotEmpty() }
     assertEquals(2, lines.size)
-    assertEquals("checked\tfingerprint\tstate\tversion_free\tholder\texpires\trevoked\treason\tservers\tsubkeys\tcorroboration", lines[0])
-    assertEquals(listOf("2026-10-31T18:00:00Z", current.fingerprint, "CURRENT", "true", "Current Fixture <current@fixture.invalid>", "", "", "", "https://a", "", ""), lines[1].split("\t"))
+    assertEquals("checked\tfingerprint\tstate\tversion_free\tholder\texpires\trevoked\treason\tservers\tcorroboration", lines[0])
+    assertEquals(listOf("2026-10-31T18:00:00Z", current.fingerprint, "CURRENT", "true", "Current Fixture <current@fixture.invalid>", "", "", "", "https://a", ""), lines[1].split("\t"))
     val noted = KeyStatus.receipt(listOf(f), now, mapOf(current.fingerprint to "vouched by gradle/gradle for x")).lines()[1].split("\t")
     assertEquals("vouched by gradle/gradle for x", noted.last())
   }

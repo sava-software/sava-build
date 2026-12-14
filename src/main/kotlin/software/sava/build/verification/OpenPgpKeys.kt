@@ -39,8 +39,7 @@ object OpenPgpKeys {
     val fingerprints: List<String> get() = listOf(fingerprint) + subkeys.map { it.fingerprint }
   }
 
-  /** [canSign] follows the binding signature's key flags; a binding without flags is taken as able to sign. */
-  class Subkey(val fingerprint: String, val created: Instant, val expiresAt: Instant?, val revocation: Revocation?, val canSign: Boolean = true)
+  class Subkey(val fingerprint: String, val created: Instant, val expiresAt: Instant?, val revocation: Revocation?)
 
   /**
    * A revocation signature's date and reason (RFC 4880, subpacket 29): code 1 (superseded) and 3
@@ -141,7 +140,6 @@ object OpenPgpKeys {
     val reasonText: String?,
     val issuerKeyId: String?,
     val issuerFingerprint: String?,
-    val keyFlags: Int?,
   ) {
     /** Whether the key with [fingerprint] issued this signature, by its issuer fingerprint or key id subpacket; a signature naming no issuer is nobody's. */
     fun issuedBy(fingerprint: String): Boolean =
@@ -157,7 +155,6 @@ object OpenPgpKeys {
     var reasonText: String? = null
     var issuerKeyId: String? = null
     var issuerFingerprint: String? = null
-    var keyFlags: Int? = null
     // The hashed area carries what the signer meant; the unhashed one is read for the issuer alone.
     val hashedLength = (body[4].toInt() and 0xFF shl 8) or (body[5].toInt() and 0xFF)
     val unhashedStart = 6 + hashedLength
@@ -182,7 +179,6 @@ object OpenPgpKeys {
           2 -> if (hashed) created = Instant.ofEpochSecond(int32(sub, 0).toLong() and 0xFFFFFFFFL)
           9 -> if (hashed) expiry = (int32(sub, 0).toLong() and 0xFFFFFFFFL).takeIf { it > 0 }
           16 -> issuerKeyId = issuerKeyId ?: sub.joinToString("") { "%02X".format(it) }
-          27 -> if (hashed && sub.isNotEmpty()) keyFlags = sub[0].toInt() and 0xFF
           29 -> if (hashed && sub.isNotEmpty()) { reasonCode = sub[0].toInt() and 0xFF; reasonText = if (sub.size > 1) String(sub, 1, sub.size - 1, Charsets.UTF_8) else null }
           33 -> if (sub.size == 21 && sub[0].toInt() == 4) issuerFingerprint = issuerFingerprint ?: sub.copyOfRange(1, 21).joinToString("") { "%02X".format(it) }
         }
@@ -191,7 +187,7 @@ object OpenPgpKeys {
     }
     subpackets(6, unhashedStart, hashed = true)
     subpackets(unhashedStart + 2, unhashedStart + 2 + unhashedLength, hashed = false)
-    return Signature(type, created ?: Instant.EPOCH, expiry, reasonCode, reasonText, issuerKeyId, issuerFingerprint, keyFlags)
+    return Signature(type, created ?: Instant.EPOCH, expiry, reasonCode, reasonText, issuerKeyId, issuerFingerprint)
   }
 
   /** One block may hold several transferable keys, as a key server's answer to a search does: each tag-6 packet starts one. */
@@ -219,8 +215,7 @@ object OpenPgpKeys {
     var subkeyRevocation: Revocation? = null
     fun closeSubkey() {
       val body = subkeyBody ?: return
-      val flags = subkeyBinding?.keyFlags
-      subkeys += Subkey(fingerprintV4(body), subkeyCreated!!, subkeyBinding?.let { expiry(subkeyCreated!!, it) }, subkeyRevocation, flags == null || flags and 0x02 != 0)
+      subkeys += Subkey(fingerprintV4(body), subkeyCreated!!, subkeyBinding?.let { expiry(subkeyCreated!!, it) }, subkeyRevocation)
       subkeyBody = null; subkeyCreated = null; subkeyBinding = null; subkeyRevocation = null
     }
     var inSubkey = false

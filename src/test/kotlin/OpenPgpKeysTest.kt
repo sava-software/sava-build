@@ -14,7 +14,7 @@ import java.util.Base64
 /**
  * The reader over packets built by hand, for what GnuPG does not write into a fixture: a
  * third party's certification, a zero expiry interval, a direct-key signature carrying the
- * expiry, several keys in one armored block, an encryption-only subkey, and a revocation
+ * expiry, several keys in one armored block, and a revocation
  * another key issued. Nothing is signed for real; the reader verifies nothing and reads the
  * issuer subpackets as written, which is what these packets exercise.
  */
@@ -219,23 +219,5 @@ class OpenPgpKeysTest {
     val parsed = OpenPgpKeys.parse(block).single()
     assertEquals(listOf(fingerprint(v4)), parsed.subkeys.map { it.fingerprint })
     assertNull(parsed.subkeys.single().revocation)
-    assertTrue(parsed.subkeys.single().canSign)
-  }
-
-  @Test
-  fun `an encryption-only subkey is read as unable to sign and never warned about`() {
-    val key = keyBody(t0, 9); val fpr = fingerprint(key)
-    val enc = keyBody(t0, 10); val sign = keyBody(t0, 11)
-    val block = armor(packet(6, key), uid("K"), packet(2, sig(0x13, t0, fpr)),
-      packet(14, enc), packet(2, sig(0x18, t0, fpr, listOf(sub(27, byteArrayOf(0x0C)), sub(9, be32(year))))),
-      packet(14, sign), packet(2, sig(0x18, t0, fpr, listOf(sub(27, byteArrayOf(0x02)), sub(9, be32(year))))))
-    val parsed = OpenPgpKeys.parse(block).single()
-    assertEquals(listOf(false, true), parsed.subkeys.map { it.canSign })
-    assertTrue(parsed.subkeys.all { it.expiresAt == Instant.ofEpochSecond(t0 + year) })
-    val now = Instant.ofEpochSecond(t0 + 2 * year)
-    val finding = KeyStatus.classify(KeyStatus.TrustedKey(fpr, true, listOf("group=\"x\"")), listOf("s" to parsed), emptyList(), now)
-    assertEquals(KeyStatus.State.CURRENT, finding.state)
-    assertEquals(listOf("subkey ${fingerprint(sign)} expired ${Instant.ofEpochSecond(t0 + year)}"), finding.subkeyNotes)
-    assertFalse(finding.subkeyNotes.any { fingerprint(enc) in it })
   }
 }

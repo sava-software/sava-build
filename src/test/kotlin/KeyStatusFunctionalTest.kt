@@ -194,7 +194,7 @@ class KeyStatusFunctionalTest {
     assertTrue(result.output.contains("verificationKeyStatus: $expired (") && result.output.contains(") expired, expires 2025-01-19T"), result.output)
     assertTrue(result.output.contains("verificationKeyStatus: $unknown absent: no key server holds this key; trusted for every version of group=\"org.unknown\""), result.output)
     val rows = receiptRows()
-    assertEquals(listOf("ABSENT", "true", "", "", "", "no key server holds this key", "", ""), rows.getValue(unknown).subList(2, 10))
+    assertEquals(listOf("ABSENT", "true", "", "", "", "no key server holds this key", ""), rows.getValue(unknown).subList(2, 9))
     // untracked: a second run asks the servers again, under a reused configuration cache
     val again = run("verificationKeyStatus")
     assertEquals(TaskOutcome.SUCCESS, again.task(":verificationKeyStatus")?.outcome, again.output)

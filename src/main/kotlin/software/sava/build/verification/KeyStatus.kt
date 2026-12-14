@@ -37,8 +37,6 @@ object KeyStatus {
     val revokedAt: Instant?,
     val reason: String?,
     val servers: List<String>,
-    /** Subkeys of a current primary the policy names that have expired or been revoked: Gradle accepts their signatures regardless. */
-    val subkeyNotes: List<String> = emptyList(),
     /** No server copy carries a self-signature over the primary, so nothing is known of its expiry. */
     val unknownExpiry: Boolean = false,
   ) {
@@ -48,7 +46,7 @@ object KeyStatus {
      * a question not answered is not a pass. The rest warn.
      */
     val fails: Boolean get() = state == State.REVOKED || state == State.UNDECIDED
-    val warns: Boolean get() = !fails && (state != State.CURRENT || subkeyNotes.isNotEmpty() || unknownExpiry)
+    val warns: Boolean get() = !fails && (state != State.CURRENT || unknownExpiry)
   }
 
   /** The keys `gradle/verification-metadata.xml` trusts: every `trusted-key` id and every per-artifact `pgp` value. */
@@ -226,31 +224,18 @@ object KeyStatus {
       expiresAt != null && expiresAt.isBefore(now) -> State.EXPIRED
       else -> State.CURRENT
     }
-    // When the policy names the primary, a signing subkey that expired or was revoked is worth a look too:
-    // the publisher may still sign with it, and Gradle accepts those signatures. An encryption-only subkey
-    // signs nothing and is passed over. The furthest copy decides.
-    val subkeyNotes = if (state != State.CURRENT || subkey(copies.first().second) != null) emptyList() else
-      copies.flatMap { (_, k) -> k.subkeys }.filter { it.canSign }.groupBy { it.fingerprint }.toSortedMap().mapNotNull { (fingerprint, versions) ->
-        val revoked = versions.mapNotNull { it.revocation }.minByOrNull { it.at }
-        val expiry = if (versions.any { it.expiresAt == null }) null else versions.mapNotNull { it.expiresAt }.maxOrNull()
-        when {
-          revoked != null -> "subkey $fingerprint revoked ${revoked.at}"
-          expiry != null && expiry.isBefore(now) -> "subkey $fingerprint expired $expiry"
-          else -> null
-        }
-      }
     val notes = listOfNotNull(revocation?.reason) +
       (if (state == State.UNDECIDED) listOf("a server did not answer, so the status is undecided: " + errors.joinToString("; ")) else errors) +
       (if (unknownExpiry) listOf("no self-signature over the primary in any server copy, so its expiry is unknown") else emptyList())
-    return Finding(key, state, holder, expiresAt, revocation?.at, notes.joinToString("; ").ifEmpty { null }, servers, subkeyNotes, unknownExpiry)
+    return Finding(key, state, holder, expiresAt, revocation?.at, notes.joinToString("; ").ifEmpty { null }, servers, unknownExpiry)
   }
 
   /** The receipt: one tab-separated line per key, dated, for the release checklist's record; [corroboration] by key id for the keys the list's header names. */
   fun receipt(findings: List<Finding>, now: Instant, corroboration: Map<String, String> = emptyMap()): String = buildString {
-    appendLine("checked\tfingerprint\tstate\tversion_free\tholder\texpires\trevoked\treason\tservers\tsubkeys\tcorroboration")
+    appendLine("checked\tfingerprint\tstate\tversion_free\tholder\texpires\trevoked\treason\tservers\tcorroboration")
     findings.forEach { f ->
       appendLine(listOf(now.toString(), f.key.id, f.state.name, f.key.versionFree.toString(), f.holder ?: "", f.expiresAt?.toString() ?: "",
-        f.revokedAt?.toString() ?: "", f.reason ?: "", f.servers.joinToString(","), f.subkeyNotes.joinToString("; "), corroboration[f.key.id] ?: "")
+        f.revokedAt?.toString() ?: "", f.reason ?: "", f.servers.joinToString(","), corroboration[f.key.id] ?: "")
         .joinToString("\t") { it.replace('\t', ' ').replace('\n', ' ') })
     }
   }
@@ -259,7 +244,7 @@ object KeyStatus {
     val scopes = f.key.scopes.joinToString(", ")
     return "${f.key.id}${f.holder?.let { " ($it)" } ?: ""} ${f.state.name.lowercase()}" +
       (f.revokedAt?.let { ", revoked $it" } ?: "") + (f.expiresAt?.let { ", expires $it" } ?: "") +
-      (f.reason?.let { ": $it" } ?: "") + (if (f.subkeyNotes.isEmpty()) "" else " (${f.subkeyNotes.joinToString("; ")})") +
+      (f.reason?.let { ": $it" } ?: "") +
       "; trusted ${if (f.key.versionFree) "for every version" else "at exact versions"} of $scopes"
   }
 }
