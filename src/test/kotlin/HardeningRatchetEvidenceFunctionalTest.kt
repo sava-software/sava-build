@@ -578,6 +578,35 @@ class HardeningRatchetEvidenceFunctionalTest : HardeningRatchetFunctionalFixture
   }
 
   @Test
+  fun `Debt waits for a recompile in the same run before it judges a declined exclusion`() {
+    writeFixture(
+      encodingTargets = listOf("com.example.*"),
+      encodingExcludes = listOf("com.example.gen.*"),
+      extraSuites = """
+          mutation.register("declining") {
+            targetClasses = listOf("com.example.*")
+            excludedClasses = listOf("com.example.gen.*", "com.example.Codec")
+            targetTests = "com.example.*Test*"
+            declineExclusionAudit(
+              "com.example.gen.*",
+              "generated bindings; their generator's own suites carry them"
+            )
+          }
+      """.trimIndent()
+    )
+    writeProductionClassSource("com.example.gen.Binding")
+    // the class tree as the recompile's first action leaves it: there, and holding nothing yet
+    File(fixtureDir, "build/mutation-classes").mkdirs()
+
+    // Debt is named first, so only an ordering puts the recompile ahead of it
+    val output = runner("pitestDecliningDebt", "compileForPitest").build().output
+    assertFalse(
+      output.contains("declineExclusionAudit record(s) match no swallowed"),
+      "Debt judged a class tree the recompile had not filled yet:\n$output"
+    )
+  }
+
+  @Test
   fun `the external mutation toolchain is part of the record`() {
     // The population is a function of PIT, its plugins, and the ArcMutate licence.
     // Checking may inspect a fresh observation across that boundary, but ordinary

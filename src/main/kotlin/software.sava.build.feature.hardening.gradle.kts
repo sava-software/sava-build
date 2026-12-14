@@ -6483,6 +6483,9 @@ hardening.mutation.all {
   debtTask.configure {
     configureEvidenceSpec(currentEvidence, isolateScopedReport = false)
     dependsOn(evidencePitestTask.effectiveToolClasspath.buildDependencies)
+    // An order, not a dependency: Debt never compiles, but a recompile in the same run empties
+    // and refills the class tree Debt's exclusion audit reads.
+    mustRunAfter(compileForPitest)
   }
 
   fun registerEvidenceValidator(name: String, prefix: String, standaloneRetry: String) =
