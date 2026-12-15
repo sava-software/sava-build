@@ -1,5 +1,33 @@
 # Changelog
 
+## [21.8.14](https://github.com/sava-software/sava-build/compare/21.8.13...21.8.14) (2026-12-15)
+
+
+### Bug Fixes
+
+* **hardening:** a Debt task judges no exclusion over a class tree no recompile vouches for ([c7444ff](https://github.com/sava-software/sava-build/commit/c7444ffb40ada23363652191c37670b32e9c1d2c))
+* **hardening:** a Debt task waits for a recompile in the same run ([9e22967](https://github.com/sava-software/sava-build/commit/9e22967d4e798fa5e80d5f0224c5359ebdad69e8))
+* **verification:** verificationKeyStatus no longer warns on a subkey no rule names ([5eaad30](https://github.com/sava-software/sava-build/commit/5eaad301888c2769638daf05fbeeaa3d494a2e70))
+
+
+### Build System
+
+* **deps:** bump googleapis/release-please-action from 5.0.0 to 5.0.2 ([#188](https://github.com/sava-software/sava-build/issues/188)) ([a5046dc](https://github.com/sava-software/sava-build/commit/a5046dcfc7f031866275eef5f0de348b76fbd043))
+* **deps:** bump the codeql-action group across 1 directory with 2 updates ([#187](https://github.com/sava-software/sava-build/issues/187)) ([ef323fb](https://github.com/sava-software/sava-build/commit/ef323fb6680e8039e09acef0076a31c452f1f281))
+* update the Gradle wrapper to 9.9.4 ([b42f7fb](https://github.com/sava-software/sava-build/commit/b42f7fbfb8f3a7e97bc7adc29909d3b434e790bd))
+
+
+### CI
+
+* drop the release-please guard and run release-please-action 5.0.3 ([959e4f5](https://github.com/sava-software/sava-build/commit/959e4f5e5ef8d3e62890007fcc8958d8c143d127))
+
+
+### Documentation
+
+* **hardening:** guide corrections from a read against the source at 21.8.13 ([114ad5a](https://github.com/sava-software/sava-build/commit/114ad5a2319f1e1c66e5e6bd9d45b346e1a3738c))
+* **hardening:** say when a test that reads a fuzz seed is done ([1d82949](https://github.com/sava-software/sava-build/commit/1d82949e347a520779e8ed48440e964e4110402d))
+* **verification:** the dependency-analysis write takes no guard exclusion ([ef54c0f](https://github.com/sava-software/sava-build/commit/ef54c0f6d685feba1e97ec957a958de15181fe0e))
+
 ## [21.8.13](https://github.com/sava-software/sava-build/compare/21.8.12...21.8.13) (2026-12-13)
 
 
