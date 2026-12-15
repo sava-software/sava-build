@@ -7,10 +7,9 @@ description: >-
   so this also fixes the JDK that oracle-actions/setup-java downloads other JDKs with, and the one
   actions/setup-java hands back from the tool cache when a preinstalled Temurin satisfies the
   version asked for. Run it before the first JDK install and follow it with check-jdk-trust on
-  that JDK, which is what proves the store clean; setup-checked-jdk does both, and the jmods-less
-  workflow runs this action before its install. It needs passwordless sudo, does nothing
-  on other operating systems, and is a no-op once the image no longer carries the root.
-  check-jdk-trust/chains/README.md has the facts of the incident.
+  that JDK, which is what proves the store clean; setup-checked-jdk does both. It needs
+  passwordless sudo, does nothing on other operating systems, and is a no-op once the image no
+  longer carries the root. check-jdk-trust/chains/README.md has the facts of the incident.
 runs:
   using: composite
   steps:

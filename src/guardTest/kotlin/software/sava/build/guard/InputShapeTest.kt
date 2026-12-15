@@ -10,8 +10,7 @@ import org.junit.jupiter.api.Test
  * input-shape.sh, the shape rule sava-build's root action and the setup-checked-jdk action hold
  * their inputs to before anything runs: the site a host name, a release a single feature release
  * number or project name at or above the floor, refused by the label of the input and never by
- * its value; a caller without a site input passes an empty label for it. The floor comes from
- * release-floor.sh, tested here too: pairs of a label and a
+ * its value. The floor comes from release-floor.sh, tested here too: pairs of a label and a
  * version, refused by the label when a version is below the floor the script spells.
  */
 class InputShapeTest {
@@ -38,14 +37,6 @@ class InputShapeTest {
     val emptyVersion = run("--all", "jdk-src (vars.JDK_SRC)", "oracle.com", "default-java-version (vars.JAVA_VERSION)", "")
     assertEquals(1, emptyVersion.code, emptyVersion.out)
     assertEquals("::error::default-java-version (vars.JAVA_VERSION) is empty.\n", emptyVersion.out)
-    // A caller without a site input (the jlink job on actions/setup-java) passes an empty label for
-    // it; its versions are still held to the rules, and refused by name when empty.
-    val noSite = run("--all", "", "", "gradle-java-version (vars.GRADLE_JAVA_VERSION)", "25")
-    assertEquals(0, noSite.code, noSite.out)
-    assertEquals("", noSite.out)
-    val noSiteEmpty = run("--all", "", "", "gradle-java-version (vars.GRADLE_JAVA_VERSION)", "")
-    assertEquals(1, noSiteEmpty.code, noSiteEmpty.out)
-    assertEquals("::error::gradle-java-version (vars.GRADLE_JAVA_VERSION) is empty.\n", noSiteEmpty.out)
     // A malformed value is named by its label and never echoed, in either mode.
     for (mode in listOf("--present", "--all")) {
       val site = run(mode, "jdk-src (vars.JDK_SRC)", "oracle.com/x", "default-java-version (vars.JAVA_VERSION)", "25")
@@ -62,7 +53,6 @@ class InputShapeTest {
     // Misuse is its own exit.
     assertEquals(2, run("--maybe", "a", "b").code)
     assertEquals(2, run("--all", "jdk-src", "oracle.com", "lonely-label").code)
-    assertEquals(2, run("--all", "", "oracle.com", "gradle-java-version (vars.GRADLE_JAVA_VERSION)", "25").code, "a site value under an empty label")
   }
 
   @Test

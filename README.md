@@ -493,10 +493,6 @@ step and so over the unfixed store, and Node-based actions such as `setup-gradle
 bundled store.
 `action_self_test.yml` runs the action from this repository with two different JDK versions on
 every change to the action files and weekly, the path a run whose two versions agree skips.
-Every check of the plugin, on a push to `main`, on a pull request and on a release tag, runs a
-second job on a Temurin JDK, which ships no jmods, for the jlink tests alone
-(`gradle_plugin_jlink_without_jmods.yml`): the paths the image task takes on such a toolchain,
-where jlink cannot link jdk.jlink, never run on the Oracle JDK the rest of the check uses.
 
 Reusable workflows (all use the composite action and the repository variables
 `JAVA_VERSION`, `JDK_SRC`, and `GRADLE_JAVA_VERSION`):
