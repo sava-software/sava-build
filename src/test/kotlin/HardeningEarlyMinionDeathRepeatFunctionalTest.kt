@@ -16,6 +16,7 @@ import java.io.File
 class HardeningEarlyMinionDeathRepeatFunctionalTest : HardeningToolExecFixture() {
 
   private fun repeat(enabled: Boolean, extra: String = "") = """
+    hardening.pitestVersion.set("1.30.2")
     tasks.named<software.sava.build.hardening.task.PitestRunTask>("pitestEncoding") {
       rerunEarlyMinionDeath.set($enabled)
       $extra
@@ -128,7 +129,7 @@ class HardeningEarlyMinionDeathRepeatFunctionalTest : HardeningToolExecFixture()
   @Test
   fun `the plugin switches the repeat on from the host, and only on macOS`() {
     // No fixture override: the wiring's own convention decides.
-    writeFixture()
+    writeFixture(buildTail = """hardening.pitestVersion.set("1.30.2")""")
     mode("early-death-then-ok")
     val repeats = EarlyMinionDeaths.hostReruns(System.getProperty("os.name"))
 
@@ -223,6 +224,7 @@ class HardeningEarlyMinionDeathRepeatFunctionalTest : HardeningToolExecFixture()
           return "ok"
         }
       }
+      hardening.pitestVersion.set("1.30.2")
       tasks.named<software.sava.build.hardening.task.PitestRunTask>("pitestEncoding") {
         rerunEarlyMinionDeath.set(true)
         environment("FIXTURE_LAUNCH", RefusesLaunch(layout.buildDirectory.file("fake-pit-attempts/refuse-launch").get().asFile))
@@ -325,6 +327,16 @@ class HardeningEarlyMinionDeathRepeatFunctionalTest : HardeningToolExecFixture()
     writeFixture(buildTail = repeat(true, """verbosity.set("QUIET")"""))
     mode("early-death-then-ok")
     assertSingleFailedRun(runner("pitestEncoding").buildAndFail().output, "quiet")
+
+    // The default PIT reaches its minions over a Unix-domain socket, where the port
+    // collision the repeat answers cannot happen.
+    writeFixture(buildTail = """
+      tasks.named<software.sava.build.hardening.task.PitestRunTask>("pitestEncoding") {
+        rerunEarlyMinionDeath.set(true)
+      }
+    """)
+    mode("early-death-then-ok")
+    assertSingleFailedRun(runner("pitestEncoding").buildAndFail().output, "the default PIT")
 
     // A PIT release the rule was not read against.
     writeFixture(buildTail = repeat(true, """pitestVersion.set("1.30.1")"""))

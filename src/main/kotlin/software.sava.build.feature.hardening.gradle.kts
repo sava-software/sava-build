@@ -173,7 +173,13 @@ val pitest = configurations.create("pitest") {
     add(project.dependencies.create("org.pitest:pitest-command-line:${hardening.pitestVersion.get()}"))
     add(project.dependencies.create("org.pitest:pitest-junit5-plugin:${hardening.pitestJunit5PluginVersion.get()}"))
     if (arcMutateLicencePresent) {
-      add(project.dependencies.create("com.arcmutate:base:${hardening.arcmutateBaseVersion.get()}"))
+      // Base's jar carries its licence library, SnakeYAML and StringTemplate inside it, and
+      // its 1.8.0 POM lists them again. Resolved transitively, the standalone licence
+      // library is refused as markerless ArcMutate code.
+      add(
+        project.dependencyFactory.create("com.arcmutate:base:${hardening.arcmutateBaseVersion.get()}")
+          .apply { isTransitive = false }
+      )
     }
   }
 }
@@ -6411,9 +6417,9 @@ hardening.mutation.all {
     adviceAdvisoryScope.set(suiteAdvisoryScope)
     usesService(hardeningAdvisoryLog)
     advisoryLog.set(hardeningAdvisoryLog)
-    // On macOS PIT can be handed a port another program holds, and its minion then never
-    // reaches it. Such a first attempt is repeated once; its files are kept outside the
-    // report directory, which the converge and mode snapshots delete.
+    // On macOS PIT 1.30.2 can be handed a port another program holds, and its minion then
+    // never reaches it. Such a first attempt is repeated once; its files are kept outside
+    // the report directory, which the converge and mode snapshots delete.
     rerunEarlyMinionDeath.convention(
         providers.systemProperty("os.name").map(EarlyMinionDeaths::hostReruns).orElse(false))
     firstAttemptDirectory.set(layout.buildDirectory.dir("reports/pitest-rerun/$suiteName"))

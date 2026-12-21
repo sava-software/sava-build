@@ -13,11 +13,11 @@ internal const val EARLY_MINION_DEATH_AUDITED_PITEST = "1.30.2"
 
 /**
  * A PIT attempt that ended because a minion's process was gone before PIT's parent heard
- * from it. On macOS that is what a port collision looks like: PIT listens on a wildcard
- * socket at a port the system picks, the system can pick one another program holds on
- * 127.0.0.1, and the minion's connection to `localhost` then reaches that program. The
- * log shows the shape, not the cause: a minion killed before it connected looks the same
- * in the mutation phase.
+ * from it. On macOS that is what a port collision looks like: PIT 1.30.2 listens on a
+ * wildcard socket at a port the system picks, the system can pick one another program
+ * holds on 127.0.0.1, and the minion's connection to `localhost` then reaches that
+ * program. The log shows the shape, not the cause: a minion killed before it connected
+ * looks the same in the mutation phase.
  */
 internal sealed interface EarlyMinionDeath {
   /** One sentence for the notice that the attempt is being replaced. */

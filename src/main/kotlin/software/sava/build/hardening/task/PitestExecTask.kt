@@ -54,7 +54,7 @@ import java.util.UUID
 internal const val PITEST_COVERAGE_TEST_COST_ADVISORY_MILLIS = 250L
 
 /** PIT release whose arcmutateMissing meaning was audited; re-audit before changing. */
-private const val ARCMUTATE_MISSING_AUDITED_PIT = "1.30.2"
+private const val ARCMUTATE_MISSING_AUDITED_PIT = "1.31.1"
 
 internal fun shouldAdvisePitestCoverageTestCost(durationMillis: Long): Boolean =
   durationMillis >= PITEST_COVERAGE_TEST_COST_ADVISORY_MILLIS
@@ -1328,9 +1328,10 @@ abstract class PitestRunTask : PitestExecTask() {
 
   /**
    * Whether a full-scope first attempt that ended with a minion PIT never heard from is
-   * repeated once. The plugin sets it from the host: true on macOS, where PIT can be
-   * given a port another program holds. Not on the hardening DSL and not evidence; it only
-   * decides how many PIT processes one execution may start.
+   * repeated once. The plugin sets it from the host: true on macOS, where PIT 1.30.2 can
+   * be given a port another program holds; no other PIT release is repeated. Not on the
+   * hardening DSL and not evidence; it only decides how many PIT processes one execution
+   * may start.
    */
   @get:Input
   abstract val rerunEarlyMinionDeath: Property<Boolean>

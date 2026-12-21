@@ -511,7 +511,7 @@ run cheaper. The cost model is directly optimisable:
   startup removes only the known decision-grade report leaves and markers, never
   recursively deletes consumer-added report content. On a licensed diagnostic,
   sava-build first validates and names the effective ArcMutate base. That captured
-  toolchain is its activation identity. With the audited default PIT 1.30.2, the raw
+  toolchain is its activation identity. With the audited default PIT 1.31.1, the raw
   `arcmutateMissing` value controls only the HTML promotion.
 - **Tune the per-test timeout to the suite's real runtimes** — PIT's default
   allowance is `recorded time × 1.25 + 4000ms`; every hanging-mutant
@@ -578,7 +578,7 @@ with an int counter)*.
 **With an applicable licence, activation is dropping one file.** The plugin keys
 everything off `arcmutate-licence.txt` at the project or root-project directory:
 when present, `com.arcmutate:base` joins PIT's classpath. Licensed provenance is
-currently audited for base `1.7.3`; overriding `hardening.arcmutateBaseVersion` to a
+currently audited for base `1.8.0`; overriding `hardening.arcmutateBaseVersion` to a
 different licensed engine is refused until its lookup contract is audited. Ordinary suite runs
 also enable `+arcmutate_history` against a rolling per-suite file at
 `<module>/.pitest-history/<suite>.hist` — outside `build/` so `clean` cannot erase
@@ -589,8 +589,8 @@ inside certification suppresses that feature and its history input/output argume
 it does not remove the licensed base plugin. Mode snapshots and convergence refuse
 assisted evidence and direct the operator to that explicit flag.
 
-Base 1.7.3 also registers Groovy support, but its `groovy` feature is off by default
-and sava-build does not enable it. The same holds for 1.7.3's enhanced HTML report: its
+Base 1.8.0 also registers Groovy support, but its `groovy` feature is off by default
+and sava-build does not enable it. The same holds for 1.8.0's enhanced HTML report: its
 `arcmutate_html` feature is off by default, and sava-build neither enables it nor names
 `ARCMUTATE_HTML` among PIT's output formats, which it fixes at HTML, XML and CSV, so
 nothing is written under the report's `arcmutate/` directory. Its assisted-history
@@ -719,7 +719,7 @@ portable PIT artifacts; each completed-run evidence manifest binds them separate
 `javaVersion` and `pluginSha256`, and certification carries those richer per-run
 fingerprints into its receipt.
 
-The sidecar records the certificate's raw named expiry. ArcMutate 1.7.3 gives an OSSS
+The sidecar records the certificate's raw named expiry. ArcMutate 1.8.0 gives an OSSS
 or commercial certificate one calendar month of grace after that date (an evaluation
 certificate gets seven days): the vendor emits its renewal warning during grace but
 continues to supply the same licensed population. Hardening mirrors that effective
@@ -2630,13 +2630,13 @@ fire on them; only re-measuring tells you the insurance now covers nothing
 Three recurring signatures cannot be treated as mutation results *(casebook:
 MINION_DIED, worker EOF, and the daemon log)*:
 
-- **PIT `MINION_DIED` during coverage generation** — the coverage minion's
-  ~10s socket handshake timed out; upstream, intermittent, no exposed knob
-  (`--timeoutConst` is per-mutant test time, unrelated). On macOS one cause is
-  shown: the minion had connected to another program that listened on PIT's
-  port *(casebook: the minion PIT never heard from)*. It fails *before any
-  report is written*, so it can fail a build but never poison a result. On
-  macOS the plugin repeats that shape once itself (below). On any other host
+- **PIT `MINION_DIED` during coverage generation** — under PIT 1.30.2 the
+  coverage minion's ~10s socket handshake timed out; upstream, intermittent, no
+  exposed knob (`--timeoutConst` is per-mutant test time, unrelated). On macOS one
+  cause is shown: the minion had connected to another program that listened on
+  PIT's port *(casebook: the minion PIT never heard from)*. It fails *before any
+  report is written*, so it can fail a build but never poison a result. On macOS
+  with PIT 1.30.2 the plugin repeats that shape once itself (below). Otherwise
   re-run the suite; after a repeat that failed too, read both attempts' logs
   first.
 - **`java.io.EOFException` from a test task** — the forked worker JVM died
@@ -2676,10 +2676,11 @@ MINION_DIED, worker EOF, and the daemon log)*:
   comparisons are diagnostic only;
   only a clean fresh full unscoped run can support records or certification.
 
-**On macOS the plugin repeats one shape, once.** A full-scope `pitest<Suite>` run,
-alone or under `qualityGate`, a record writer or `hardeningCertify`, whose PIT log shows
-a minion that ended before PIT heard from it is run once more by the same task, at
-once. In the coverage phase that is the minion's own `Read timed out` followed by
+**On macOS, with PIT 1.30.2, the plugin repeats one shape, once.** A full-scope
+`pitest<Suite>` run, alone or under `qualityGate`, a record writer or
+`hardeningCertify`, whose PIT log shows a minion that ended before PIT heard from it
+is run once more by the same task, at once. In the coverage phase that is the
+minion's own `Read timed out` followed by
 `MINION_DIED`; in the mutation phase it is `Minion did not start or died during
 analysis` once for each `RUN_ERROR` row, for at most five rows, with nothing else
 invalid in the report or the log. A port PIT was given and another program held
@@ -2694,10 +2695,11 @@ the second attempt alone. The repeat is not repeated: if it is invalid too it fa
 any invalid run does, and the refusal says that it was the repeat, so read both
 attempts' logs before any retry.
 Never repeated: a scoped or isolated run, `pitestConverge`'s second round, the
-diagnostic and trial tasks, a PIT release other than the one the rule was read
-against, the quiet verbosities (PIT then prints too little to tell), a run whose history
-file could not be copied aside first, and any host but macOS, where the collision has
-not been seen. There the manual rule above stands.
+diagnostic and trial tasks, any PIT release but 1.30.2 (from 1.31.0 PIT reaches its
+minions over a Unix-domain socket, not a port), the quiet verbosities (PIT then prints
+too little to tell), a run whose history file could not be copied aside first, and any
+host but macOS, where the collision has not been seen. There the manual rule above
+stands.
 
 A later clean, history-free, full unscoped run — or a successful
 `hardeningCertify` — is sufficient closure for a non-recurring invalid execution.

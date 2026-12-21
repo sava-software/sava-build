@@ -265,17 +265,17 @@ class HardeningDocumentationBoundaryTest {
     val compactHardening = hardening.replace(Regex("\\s+"), " ")
     assertTrue(
       compactHardening.contains("captured toolchain is its activation identity") &&
-          compactHardening.contains("audited default PIT 1.30.2") &&
+          compactHardening.contains("audited default PIT 1.31.1") &&
           compactHardening.contains("`arcmutateMissing` value controls only the HTML promotion"),
       "diagnostic doctrine must distinguish PIT's promotion flag from validated tool identity",
     )
   }
 
   @Test
-  fun `ArcMutate 1_7_3 audit keeps opt-in Groovy, the enhanced HTML report and assisted history outside fresh evidence`() {
+  fun `ArcMutate 1_8_0 audit keeps opt-in Groovy, the enhanced HTML report and assisted history outside fresh evidence`() {
     val compactHardening = hardening.replace(Regex("\\s+"), " ")
     assertTrue(
-      compactHardening.contains("Base 1.7.3 also registers Groovy support") &&
+      compactHardening.contains("Base 1.8.0 also registers Groovy support") &&
           compactHardening.contains("`groovy` feature is off by default") &&
           compactHardening.contains("`arcmutate_html` feature is off by default") &&
           compactHardening.contains("neither enables it nor names `ARCMUTATE_HTML`") &&

@@ -28,7 +28,7 @@ class MutationToolchainRecordTest {
       pitestVersion = "1.25.9",
       junitPluginVersion = "1.2.3",
       toolClasspath = listOf(toolA, toolB),
-      arcMutateBaseVersion = "1.7.3",
+      arcMutateBaseVersion = "1.8.0",
       arcMutateEnabled = true,
       reportDirectory = projectLicence.parentFile.resolve("build/reports/pitest/encoding"),
       projectBaseDirectory = projectLicence.parentFile,
@@ -43,7 +43,7 @@ class MutationToolchainRecordTest {
           "pitest\t1.25.9\n" +
           "junitPlugin\t1.2.3\n" +
           "toolClasspathSha256\t$toolHash\n" +
-          "arcMutateBase\t1.7.3\n" +
+          "arcMutateBase\t1.8.0\n" +
           "arcMutateLicenceSha256\t$licenceHash\n" +
           "arcMutateLicenceExpires\t2027-08-15\n"
 
@@ -117,7 +117,7 @@ class MutationToolchainRecordTest {
       pitestVersion = "1.25.9",
       junitPluginVersion = "1.2.3",
       toolClasspath = listOf(tool),
-      arcMutateBaseVersion = "1.7.3",
+      arcMutateBaseVersion = "1.8.0",
       arcMutateEnabled = true,
       reportDirectory = leapDay.parentFile.resolve("build/reports/pitest/encoding"),
       projectBaseDirectory = leapDay.parentFile,
@@ -131,7 +131,7 @@ class MutationToolchainRecordTest {
         pitestVersion = "1.25.9",
         junitPluginVersion = "1.2.3",
         toolClasspath = listOf(tool),
-        arcMutateBaseVersion = "1.7.3",
+        arcMutateBaseVersion = "1.8.0",
         arcMutateEnabled = true,
         reportDirectory = leapDay.parentFile.resolve("build/reports/pitest/encoding"),
         projectBaseDirectory = leapDay.parentFile,
@@ -162,7 +162,7 @@ class MutationToolchainRecordTest {
       pitestVersion = "1.25.9",
       junitPluginVersion = "1.2.3",
       toolClasspath = listOf(tool),
-      arcMutateBaseVersion = "1.7.3",
+      arcMutateBaseVersion = "1.8.0",
       arcMutateEnabled = true,
       reportDirectory = expired.parentFile.resolve("build/reports/pitest/encoding"),
       projectBaseDirectory = expired.parentFile,
@@ -176,7 +176,7 @@ class MutationToolchainRecordTest {
         pitestVersion = "1.25.9",
         junitPluginVersion = "1.2.3",
         toolClasspath = listOf(tool),
-        arcMutateBaseVersion = "1.7.3",
+        arcMutateBaseVersion = "1.8.0",
         arcMutateEnabled = true,
         reportDirectory = expired.parentFile.resolve("build/reports/pitest/encoding"),
         projectBaseDirectory = expired.parentFile,
@@ -190,7 +190,7 @@ class MutationToolchainRecordTest {
       pitestVersion = "1.25.9",
       junitPluginVersion = "1.2.3",
       toolClasspath = listOf(genericJar("open/pitest.jar")),
-      arcMutateBaseVersion = "1.7.3",
+      arcMutateBaseVersion = "1.8.0",
       arcMutateEnabled = false,
       reportDirectory = tempDir.resolve("open/build/reports/pitest/encoding"),
       projectBaseDirectory = tempDir.resolve("open"),
@@ -247,7 +247,7 @@ class MutationToolchainRecordTest {
     licence("mismatch/arcmutate-licence.txt", "15/08/2027")
     val missingBase = assertThrows(IllegalArgumentException::class.java) {
       MutationToolchainRecord.capture(
-        "1.25.9", "1.2.3", listOf(openTool), "1.7.3", true,
+        "1.25.9", "1.2.3", listOf(openTool), "1.8.0", true,
         project.resolve("build/reports/pitest/encoding"), project, project,
         LocalDate.parse("2027-08-15"),
       )
@@ -263,23 +263,23 @@ class MutationToolchainRecordTest {
       )
     }
     assertTrue(
-      previousUnsupported.message.orEmpty().contains("supports base 1.7.3"),
+      previousUnsupported.message.orEmpty().contains("supports base 1.8.0"),
       previousUnsupported.message,
     )
 
-    val unexpectedBase = baseJar("mismatch/arcmutate-1.8.jar", "1.8.0")
+    val unexpectedBase = baseJar("mismatch/arcmutate-1.8.jar", "1.8.1")
     val unsupported = assertThrows(IllegalArgumentException::class.java) {
       MutationToolchainRecord.capture(
-        "1.25.9", "1.2.3", listOf(unexpectedBase), "1.8.0", true,
+        "1.25.9", "1.2.3", listOf(unexpectedBase), "1.8.1", true,
         project.resolve("build/reports/pitest/encoding"), project, project,
         LocalDate.parse("2027-08-15"),
       )
     }
-    assertTrue(unsupported.message.orEmpty().contains("supports base 1.7.3"), unsupported.message)
+    assertTrue(unsupported.message.orEmpty().contains("supports base 1.8.0"), unsupported.message)
 
     val hiddenBase = assertThrows(IllegalArgumentException::class.java) {
       MutationToolchainRecord.capture(
-        "1.25.9", "1.2.3", listOf(baseJar("mismatch/hidden-base.jar")), "1.7.3", false,
+        "1.25.9", "1.2.3", listOf(baseJar("mismatch/hidden-base.jar")), "1.8.0", false,
         project.resolve("build/reports/pitest/encoding"), project, project,
         LocalDate.parse("2027-08-15"),
       )
@@ -306,7 +306,7 @@ class MutationToolchainRecordTest {
     val markerOnly = toolJar(
       "unidentified-arcmutate/marker-only.jar",
       markerPath = "META-INF/maven/com.arcmutate/base/pom.properties",
-      markerVersion = "1.7.3",
+      markerVersion = "1.8.0",
     )
     val realPit = toolJar(
       "unidentified-arcmutate/pitest-command-line.jar",
@@ -318,7 +318,7 @@ class MutationToolchainRecordTest {
     listOf(markerlessClass, markerlessService).forEach { artifact ->
       val refusal = assertThrows(IllegalArgumentException::class.java) {
         MutationToolchainRecord.capture(
-          "1.25.9", "1.2.3", listOf(artifact), "1.7.3", false,
+          "1.25.9", "1.2.3", listOf(artifact), "1.8.0", false,
           project.resolve("build/reports/pitest/encoding"), project, project,
           LocalDate.parse("2027-08-15"),
         )
@@ -328,7 +328,7 @@ class MutationToolchainRecordTest {
 
     val corrupt = assertThrows(IllegalArgumentException::class.java) {
       MutationToolchainRecord.capture(
-        "1.25.9", "1.2.3", listOf(corruptMarker), "1.7.3", false,
+        "1.25.9", "1.2.3", listOf(corruptMarker), "1.8.0", false,
         project.resolve("build/reports/pitest/encoding"), project, project,
         LocalDate.parse("2027-08-15"),
       )
@@ -337,7 +337,7 @@ class MutationToolchainRecordTest {
 
     val spoofed = assertThrows(IllegalArgumentException::class.java) {
       MutationToolchainRecord.capture(
-        "1.25.9", "1.2.3", listOf(realPit, markerOnly), "1.7.3", true,
+        "1.25.9", "1.2.3", listOf(realPit, markerOnly), "1.8.0", true,
         project.resolve("build/reports/pitest/encoding"), project, project,
         LocalDate.parse("2027-08-15"),
       )
@@ -365,7 +365,7 @@ class MutationToolchainRecordTest {
     )
 
     val identified = MutationToolchainRecord.capture(
-      "1.25.9", "1.2.3", listOf(pit, junit), "1.7.3", false,
+      "1.25.9", "1.2.3", listOf(pit, junit), "1.8.0", false,
       commonArguments[0], commonArguments[1], commonArguments[2],
       LocalDate.parse("2027-08-15"),
     )
@@ -374,7 +374,7 @@ class MutationToolchainRecordTest {
 
     val wrongPit = assertThrows(IllegalArgumentException::class.java) {
       MutationToolchainRecord.capture(
-        "1.25.8", "1.2.3", listOf(pit, junit), "1.7.3", false,
+        "1.25.8", "1.2.3", listOf(pit, junit), "1.8.0", false,
         commonArguments[0], commonArguments[1], commonArguments[2],
         LocalDate.parse("2027-08-15"),
       )
@@ -383,7 +383,7 @@ class MutationToolchainRecordTest {
 
     val wrongJunit = assertThrows(IllegalArgumentException::class.java) {
       MutationToolchainRecord.capture(
-        "1.25.9", "1.2.2", listOf(pit, junit), "1.7.3", false,
+        "1.25.9", "1.2.2", listOf(pit, junit), "1.8.0", false,
         commonArguments[0], commonArguments[1], commonArguments[2],
         LocalDate.parse("2027-08-15"),
       )
@@ -402,7 +402,7 @@ class MutationToolchainRecordTest {
     ).forEach { markerless ->
       val refusal = assertThrows(IllegalArgumentException::class.java) {
         MutationToolchainRecord.capture(
-          "1.25.9", "1.2.3", listOf(markerless), "1.7.3", false,
+          "1.25.9", "1.2.3", listOf(markerless), "1.8.0", false,
           commonArguments[0], commonArguments[1], commonArguments[2],
           LocalDate.parse("2027-08-15"),
         )
@@ -412,7 +412,7 @@ class MutationToolchainRecordTest {
 
     val fake = MutationToolchainRecord.capture(
       "fixture-pit", "fixture-junit", listOf(genericJar("effective-versions/fake.jar")),
-      "1.7.3", false,
+      "1.8.0", false,
       commonArguments[0], commonArguments[1], commonArguments[2],
       LocalDate.parse("2027-08-15"),
     )
@@ -452,7 +452,7 @@ class MutationToolchainRecordTest {
       valid.replace("junitPlugin\t1.2.3\n", ""),
       valid.replace("toolClasspathSha256\t$hash", "toolClasspathSha256\tNOT-A-HASH"),
       valid.replace("pitest\t1.25.9", "pitest\t1.25.9\textra"),
-      valid.replace("arcMutateBase\tabsent", "arcMutateBase\t1.7.3"),
+      valid.replace("arcMutateBase\tabsent", "arcMutateBase\t1.8.0"),
       valid.replace("arcMutateLicenceExpires\tabsent", "arcMutateLicenceExpires\t2027-8-15"),
       valid.replace("junitPlugin\t1.2.3\n", "junitPlugin\t1.2.3\n\n"),
       valid.replace("\n", "\r\n"),
@@ -473,7 +473,7 @@ class MutationToolchainRecordTest {
       pitestVersion = "1.25.9",
       junitPluginVersion = "1.2.3",
       toolClasspathSha256 = hash,
-      arcMutateBaseVersion = "1.7.3",
+      arcMutateBaseVersion = "1.8.0",
       arcMutateLicenceSha256 = licenceHash,
       arcMutateLicenceExpires = LocalDate.parse("2027-08-15"),
     )
@@ -481,7 +481,7 @@ class MutationToolchainRecordTest {
       original.copy(pitestVersion = "1.26.0"),
       original.copy(junitPluginVersion = "1.2.4"),
       original.copy(toolClasspathSha256 = "2".repeat(64)),
-      original.copy(arcMutateBaseVersion = "1.8.0"),
+      original.copy(arcMutateBaseVersion = "1.8.1"),
       original.copy(arcMutateLicenceSha256 = "3".repeat(64)),
       original.copy(arcMutateLicenceExpires = LocalDate.parse("2028-08-15")),
     )
@@ -529,7 +529,7 @@ class MutationToolchainRecordTest {
   @Test
   fun `a licence renewal names only the licence rows`() {
     val licensed = unlicensed.copy(
-      arcMutateBaseVersion = "1.7.3",
+      arcMutateBaseVersion = "1.8.0",
       arcMutateLicenceSha256 = "1".repeat(64),
       arcMutateLicenceExpires = LocalDate.parse("2027-08-15"),
     )
@@ -548,7 +548,7 @@ class MutationToolchainRecordTest {
     // licensing an unlicensed toolchain shows the absent side as it is recorded
     assertEquals(
       listOf(
-        "arcMutateBase absent -> 1.7.3",
+        "arcMutateBase absent -> 1.8.0",
         "arcMutateLicenceSha256 absent -> 11111111...",
         "arcMutateLicenceExpires absent -> 2027-08-15",
       ),
@@ -557,7 +557,7 @@ class MutationToolchainRecordTest {
     // and dropping the licence reads the other way round
     assertEquals(
       listOf(
-        "arcMutateBase 1.7.3 -> absent",
+        "arcMutateBase 1.8.0 -> absent",
         "arcMutateLicenceSha256 11111111... -> absent",
         "arcMutateLicenceExpires 2027-08-15 -> absent",
       ),

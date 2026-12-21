@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
-import software.sava.build.hardening.HardeningToolDefaults
 import java.io.File
 
 /**
@@ -253,17 +252,5 @@ class EarlyMinionDeathsTest {
     listOf("QUIET", "QUIET_WITH_PROGRESS", "SILENT").forEach {
       assertFalse(EarlyMinionDeaths.readableVerbosity(it), it)
     }
-  }
-
-  @Test
-  fun `the rule was read against the PIT release the plugin ships`() {
-    assertEquals(
-      HardeningToolDefaults.PITEST,
-      EARLY_MINION_DEATH_AUDITED_PITEST,
-      "The default PIT moved. Before moving EARLY_MINION_DEATH_AUDITED_PITEST, re-read in the " +
-        "new release how MutationTestUnit, MutationTestProcess and DefaultCoverageGenerator " +
-        "report a minion whose connection never reached PIT: one SEVERE line, one warning and " +
-        "one RUN_ERROR row per death, and MINION_DIED only for a coverage minion PIT never accepted.",
-    )
   }
 }
