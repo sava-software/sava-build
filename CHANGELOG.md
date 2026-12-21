@@ -1,5 +1,21 @@
 # Changelog
 
+## [21.8.15](https://github.com/sava-software/sava-build/compare/21.8.14...21.8.15) (2026-12-21)
+
+
+### Build System
+
+* **deps:** bump the codeql-action group across 1 directory with 2 updates ([#193](https://github.com/sava-software/sava-build/issues/193)) ([cd0ed24](https://github.com/sava-software/sava-build/commit/cd0ed2445da1b30a328294ae029916f3d315bc73))
+* **deps:** bump the gradle-actions group across 1 directory with 2 updates ([#190](https://github.com/sava-software/sava-build/issues/190)) ([00af29f](https://github.com/sava-software/sava-build/commit/00af29fc92a06f937f96c7c91c822a99c56dd862))
+* **deps:** update Google Cloud KMS fixtures to 2.108.0 ([4633bd1](https://github.com/sava-software/sava-build/commit/4633bd10ac95147394fb0b9a8e8bff0277c9fb8d))
+* **deps:** update Google Cloud KMS fixtures to 2.109.0 ([b2f6960](https://github.com/sava-software/sava-build/commit/b2f6960f05fd9c66e5ca27c659f91b6be6a35d8f))
+* **hardening:** update PIT to 1.31.1 and ArcMutate base to 1.8.0; each suite owes a history-free review run and its BaselineRebase ([0a8547e](https://github.com/sava-software/sava-build/commit/0a8547e418a08447707e91045a5cbce45a0325d0))
+
+
+### CI
+
+* drop the jlink job on a JDK without jmods ([fbd7900](https://github.com/sava-software/sava-build/commit/fbd790050084b266f6d138dfa5c30e4a3bda824d))
+
 ## [21.8.14](https://github.com/sava-software/sava-build/compare/21.8.13...21.8.14) (2026-12-15)
 
 
