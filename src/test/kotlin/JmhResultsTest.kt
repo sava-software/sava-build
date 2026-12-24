@@ -8,6 +8,7 @@ import org.junit.jupiter.api.io.TempDir
 import software.sava.build.jmh.JmhResults
 import software.sava.build.jmh.JmhResults.Attempt
 import java.io.File
+import java.util.Locale
 
 /** JMH's text table and console output as the feature reads them; the real runs are in JmhFeatureRunTest. */
 class JmhResultsTest {
@@ -249,14 +250,80 @@ class JmhResultsTest {
       "2026-11-05T17:49:09.238+0100 [DEBUG] [org.gradle.internal.x] something\n" +
       "2026-11-05T17:49:09.238+0100 [QUIET] [system.out] # Benchmark mode: Throughput, ops/time\n" +
       "2026-11-05T17:49:09.238+0100 [QUIET] [system.out] # Benchmark: probe.OkBench.probe\n" +
-      "2026-11-05T17:49:09.240+0100 [QUIET] [system.out] Iteration   1: <failure>\n" +
+      "2026-11-05T17:49:09.239+0100 [DEBUG] [org.gradle.internal.x] Iteration   1: something\n" +
+      "2026-11-05T17:49:09.240+0100 [QUIET] [system.out] Iteration   1: 5.000 ops/s\n" +
+      "2026-11-05T17:49:09.240+0100 [DEBUG] [org.gradle.internal.x] Iteration   2: <failure>\n" +
+      "2026-11-05T17:49:09.240+0100 [QUIET] [system.out] Iteration   2: 5.000 ops/s\n" +
+      "2026-11-05T17:49:09.240+0100 [QUIET] [system.out] Iteration   3: <failure>\n" +
       "2026-11-05T17:49:09.241+0100 [QUIET] [system.out] # Run complete. Total time: 00:00:01\n"
     )
-    assertEquals(listOf(Attempt("probe.OkBench.probe", "thrpt", emptyMap(), "failed in iteration 1", hasResult = false)), debug)
+    assertEquals(listOf(Attempt("probe.OkBench.probe", "thrpt", emptyMap(), "failed in iteration 3", hasResult = false)), debug)
     assertTrue(JmhResults.attempts("# Benchmark mode: Throughput, ops/time\nResult \"x\":\n").isEmpty())
     val tricky = JmhResults.attempts("# Benchmark: p.B.m\n# Parameters: (text = hello, world, shape = a = b)\nResult \"p.B.m\":\n").single()
     assertEquals(mapOf("text" to "hello, world", "shape" to "a = b"), tricky.params)
     assertEquals("text = hello, world, shape = a = b", tricky.paramsText)
+  }
+
+  @Test
+  fun `an iteration printed in the middle of the forked VM's output is read all the same`() {
+    val shots = "Single shot invocation time"
+    val attempts = JmhResults.attempts(
+      // As JMH 1.37 on JDK 25 printed it.
+      section("probe.SetupFailBench.probe", body = """
+        # Fork: 1 of 1
+        WARNING: A terminally deprecated method in sun.misc.UnIteration   1: safe has been called
+        WARNING: sun.misc.Unsafe::objectFieldOffset has been called by org.openjdk.jmh.util.Ut<failure>
+
+        java.lang.IllegalStateException: SetupFailBench: variants disagree
+      """.trimIndent()) + section("probe.LateBench.probe", body = "# Fork: 1 of 1\n" +
+        (1..999).joinToString("") { "Iteration %3d: 5.000 ops/s\n".format(Locale.ROOT, it) } +
+        ".Iteration 1000: ..<failure>\n\nResult \"probe.LateBench.probe\":\n  5.000 ops/s"
+      ) + section("probe.ShotBench.probe", mode = shots, body = """
+        # Fork: 1 of 1
+        INFO Iteration 100: loadedIteration   1: 12.000 us/op
+      """.trimIndent()) + section("probe.LoggedStartBench.probe", mode = shots, body = """
+        # Fork: 1 of 1
+        12:34:56 [INFO] [main] starting JVM...Iteration   1: 12.000 us/op
+        Iteration   2: 11.000 us/op
+      """.trimIndent()) + section("probe.WarmShotBench.probe", mode = shots, body = """
+        # Fork: 1 of 1
+        .# Warmup Iteration   1: 12.000 us/op
+        Iteration   1: <failure>
+      """.trimIndent()) + section("probe.LoggingShotBench.probe", mode = shots, body = """
+        # Fork: 1 of 1
+        Iteration   1: loading
+        INFO Iteration 2: loaded
+        INFO Iteration 100: loaded
+        <failure>
+      """.trimIndent()) + section("probe.ThrowingShotBench.probe", mode = shots, body = """
+        # Fork: 1 of 1
+        Iteration   1: <failure>
+
+        java.lang.IllegalStateException: Iteration 001: variants disagree
+        Caused by: java.lang.IllegalStateException: Iteration 100: variants disagree
+      """.trimIndent()) + section("probe.BulkWarmupBench.probe", mode = shots, body = """
+        # Fork: 1 of 1
+        # Warmup Iteration   1: <failure>
+
+        java.lang.IllegalStateException: warmup
+
+        Iteration   1: 11.000 us/op
+      """.trimIndent())
+    )
+    assertEquals(
+      listOf(
+        Attempt("probe.SetupFailBench.probe", "thrpt", emptyMap(), "failed in iteration 1", hasResult = false),
+        Attempt("probe.LateBench.probe", "thrpt", emptyMap(), "failed in iteration 1000", hasResult = true),
+        Attempt("probe.ShotBench.probe", "ss", emptyMap(), null, hasResult = true),
+        Attempt("probe.LoggedStartBench.probe", "ss", emptyMap(), null, hasResult = true),
+        Attempt("probe.WarmShotBench.probe", "ss", emptyMap(), "failed in iteration 1", hasResult = false),
+        Attempt("probe.LoggingShotBench.probe", "ss", emptyMap(), "failed in iteration 1", hasResult = false),
+        Attempt("probe.ThrowingShotBench.probe", "ss", emptyMap(), "failed in iteration 1", hasResult = false),
+        // Bulk warmup (-wm BULK) measures in the fork whose warmup failed.
+        Attempt("probe.BulkWarmupBench.probe", "ss", emptyMap(), "failed in warmup iteration 1", hasResult = true),
+      ),
+      attempts,
+    )
   }
 
   @Test

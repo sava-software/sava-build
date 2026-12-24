@@ -171,13 +171,17 @@ object JmhResults {
         (if (mode == null) "" else " [$mode]")
   }
 
-  private val iterationLine = Regex("""^(# Warmup )?Iteration\s+(\d+):\s?(.*)$""")
+  // JMH copies the forked VM's output byte by byte while it prints these, so one can start in the
+  // middle of a line, a JVM warning's for example. The number counts from 1 and its padding is
+  // JMH's '%3d', which tells it from most text of the benchmark's own.
+  private val iterationLine = Regex("""(# Warmup )?Iteration ( {2}[1-9]| [1-9]\d|[1-9]\d{2,}):""")
   private val debugPrefix = Regex("""^\S+ \[[A-Z]+\] \[([^\]]+)\] """)
   private val forkMarkers = listOf("<failure:", "<forked VM failed", "<failed to invoke the VM", "<host VM has been interrupted", "<binary link had failed")
 
   /** The runs the console output shows, in order. A section ends at the next one or at '# Run complete'. */
   fun attempts(console: String): List<Attempt> {
     val out = mutableListOf<Attempt>()
+    var debugOutput = false
     var pendingMode: String? = null
     var pendingMeasures = true
     var benchmark: String? = null
@@ -188,6 +192,7 @@ object JmhResults {
     var failure: String? = null
     var forkDied = false
     var iteration = ""
+    var number = 0
     var measured = false
     var shot = false
     var warmupFork = false
@@ -207,19 +212,22 @@ object JmhResults {
       failure = null
       forkDied = false
       iteration = ""
+      number = 0
       measured = false
       resultBlock = false
     }
     for (raw in console.lineSequence()) {
       // Under Gradle's --debug every captured line carries its log prefix; JMH's own lines are
-      // the forwarded standard output, Gradle's own logging is dropped.
-      val prefixed = debugPrefix.find(raw)
+      // the forwarded standard output, Gradle's own logging is dropped. In a section that began
+      // without the prefix, a line that looks prefixed is the forked VM's own.
+      val prefixed = if (benchmark == null || debugOutput) debugPrefix.find(raw) else null
       val line = if (prefixed == null) raw else if (prefixed.groupValues[1] == "system.out") raw.substring(prefixed.range.last + 1) else continue
       when {
         line.startsWith("# Benchmark mode: ") -> pendingMode = MODES[line.removePrefix("# Benchmark mode: ").trim()]
         line.startsWith("# Measurement: ") -> pendingMeasures = !line.contains("<none>")
         line.startsWith("# Benchmark: ") -> {
           flush()
+          debugOutput = prefixed != null
           benchmark = line.removePrefix("# Benchmark: ").trim()
           mode = pendingMode
           measures = pendingMeasures
@@ -232,7 +240,12 @@ object JmhResults {
         }
         line.startsWith("Result \"") -> resultBlock = true
         else -> {
-          val it = iterationLine.find(line)
+          // JMH counts its iterations 1, 2, 3 and starts over at 1 for each fork and after the
+          // warmup, so a number out of turn is the benchmark's own text, a log line or an exception.
+          val it = iterationLine.findAll(line).firstOrNull { header ->
+            val n = header.groupValues[2].trim().toIntOrNull()
+            n == 1 || n == number + 1
+          }
           // A measurement iteration's shot counts once the iteration ended without a failure:
           // at the next iteration line, at a fork line or at the section's end. A warmup
           // fork's shots never reach the results (JMH keeps the measured forks' only).
@@ -242,7 +255,8 @@ object JmhResults {
             if (line.startsWith("# Warmup Fork:")) warmupFork = true else if (line.startsWith("# Fork:")) warmupFork = false
           }
           if (it != null) {
-            iteration = (if (it.groupValues[1].isEmpty()) "iteration " else "warmup iteration ") + it.groupValues[2]
+            number = it.groupValues[2].trim().toInt()
+            iteration = (if (it.groupValues[1].isEmpty()) "iteration " else "warmup iteration ") + number
             // Whatever shares the iteration's line, the benchmark's own output included: a marker clears the shot below.
             if (!warmupFork && it.groupValues[1].isEmpty()) shot = true
           }

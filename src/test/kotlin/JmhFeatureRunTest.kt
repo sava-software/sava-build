@@ -255,10 +255,10 @@ class JmhFeatureRunTest {
     assertTrue(output.readText().contains("SetupFailBench: variants disagree"), "the run's output must be saved:\n" + output.readText())
 
     // Under the convention's warmup iterations a trial @Setup throws in warmup iteration 1,
-    // which JMH prints as '# Warmup Iteration   1: <failure>'; the feature reads that too.
+    // whose line JMH starts with '# Warmup Iteration   1:'; the feature reads that too.
     val warmFailed = runner("jmh", "-PjmhIncludes=SetupFailBench", "-PjmhWarmupIterations=1", "-PjmhIterations=1", "-PjmhTimeOnIteration=100ms", "-PjmhFork=1", smallHeap).buildAndFail()
     assertFailedAtEnd(warmFailed, "probe.SetupFailBench.probe [thrpt]: failed in warmup iteration 1; it posted no row")
-    assertTrue(warmFailed.output.contains("# Warmup Iteration   1: <failure>"), warmFailed.output)
+    assertTrue(warmFailed.output.contains("# Warmup Iteration   1:"), warmFailed.output)
     assertFalse(archiveDir.exists(), "a run without a surviving row must archive nothing")
 
     // A passing benchmark ahead of the erroring one: both run, the task fails at the end, the
