@@ -118,11 +118,12 @@ class RepositoryRoutingFunctionalTest {
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     private val contents = ConcurrentHashMap<String, ByteArray>()
     val requests = ConcurrentLinkedQueue<String>()
-    val url: String get() = "http://127.0.0.1:${server.address.port}"
+    private val root = FixtureVerification.serverRoot()
+    val url: String get() = "http://127.0.0.1:${server.address.port}$root"
 
     init {
       server.createContext("/") { exchange ->
-        val request = exchange.requestURI.path
+        val request = exchange.requestURI.path.removePrefix(root)
         requests.add(request)
         // The fixture policy asks for each file's signature beside it, as a published module has one.
         val content = contents[request]

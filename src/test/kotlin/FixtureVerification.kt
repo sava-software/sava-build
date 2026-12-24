@@ -17,6 +17,7 @@ import java.security.KeyPairGenerator
 import java.util.Date
 import java.util.HexFormat
 import java.util.Properties
+import java.util.UUID
 
 /**
  * Dependency verification for the TestKit fixtures: a fixture build runs under a strict policy, so
@@ -91,6 +92,13 @@ object FixtureVerification {
 
   /** A detached, armored signature of [content] by this run's key: what a repository serves as `<file>.asc`. */
   fun signature(content: ByteArray): String = key.signature(content)
+
+  /**
+   * The path a server that signs what it serves puts before every other, a new one for each server.
+   * Gradle caches by URL in the TestKit home that every run shares, and the system hands a port out
+   * again sooner or later: without this, a run then gets a signature by an earlier run's key.
+   */
+  fun serverRoot(): String = "/" + UUID.randomUUID()
 
   /** Writes `<file>.asc` beside [file], replacing one that a change to the file made stale. */
   fun sign(file: File) {

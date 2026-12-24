@@ -34,11 +34,12 @@ class AttestationDocumentationFunctionalTest {
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     private val contents = ConcurrentHashMap<String, ByteArray>()
     val requests = ConcurrentLinkedQueue<String>()
-    val url: String get() = "http://127.0.0.1:${server.address.port}"
+    private val root = FixtureVerification.serverRoot()
+    val url: String get() = "http://127.0.0.1:${server.address.port}$root"
 
     init {
-      server.createContext("/repo/") { exchange ->
-        val request = exchange.requestURI.path
+      server.createContext("$root/repo/") { exchange ->
+        val request = exchange.requestURI.path.removePrefix(root)
         requests.add(request)
         val content = contents[request]
           ?: contents[request.removeSuffix(".asc")]
@@ -55,7 +56,7 @@ class AttestationDocumentationFunctionalTest {
         }
         exchange.close()
       }
-      server.createContext("/orgs/sava-software/attestations/") { exchange ->
+      server.createContext("$root/orgs/sava-software/attestations/") { exchange ->
         exchange.requestBody.readAllBytes()
         val body = """{"attestations":[{"bundle":{"mock":"sigstore-bundle"}}]}""".toByteArray()
         exchange.sendResponseHeaders(200, body.size.toLong())
