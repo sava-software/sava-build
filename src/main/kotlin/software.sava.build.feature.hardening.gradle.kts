@@ -3160,16 +3160,19 @@ hardening.mutation.all {
         // As a finalizer this also fires when the pitest task itself just failed,
         // in which case the missing report is a symptom — don't let this message
         // bury the real error printed above it. A PIT MINION_DIED / coverage
-        // socket-timeout failure is a known transient.
+        // socket-timeout failure is a known transient; a test that fails without a
+        // mutant is not, and PIT ends the same way for both.
         throw GradleException(
             "pitest '$suiteName': no PIT report at $csv.\n" +
                 "  Cause: $evidencePitestTaskPath either has not run or failed before writing one; " +
                 "its original error is above this message.\n" +
-                "  If the preceding output shows a failed execution such as MINION_DIED, " +
-                "use the closure condition below." + automaticRerunNote +
-                incompleteReportClosure + retryGuidance +
-                "\n  Diagnostics: if the output above lacks the cause, inspect " +
-                "~/.gradle/daemon/<version>/daemon-<pid>.out.log for the minion's stack trace."
+                "  Diagnostics: if PIT started in this build, its own log is " +
+                "${csv.parentFile.resolve("pitest.stderr.log")}. If that file is missing or empty, " +
+                "check the preceding error for a retained-log directory. A test the log names under " +
+                "'Tests failing without mutation' failed with no mutant in place: run that test on " +
+                "its own before any retry. After a failed execution such as MINION_DIED, use the " +
+                "closure condition below." + automaticRerunNote +
+                incompleteReportClosure + retryGuidance
         )
       }
       val completedEvidenceFile = csv.parentFile.resolve(".evidence.tsv")

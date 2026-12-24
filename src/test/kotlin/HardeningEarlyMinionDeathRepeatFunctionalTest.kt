@@ -154,9 +154,11 @@ class HardeningEarlyMinionDeathRepeatFunctionalTest : HardeningToolExecFixture()
           edited.contains("pitest 'encoding': the plugin's one automatic repeat did not get as far as a " +
               "finished PIT process, so PIT ran once. The first attempt ended with an early minion death " +
               "in the mutation phase and was set aside; its logs are kept, as diagnostics only, in") &&
-          edited.contains("pitest 'encoding': no PIT report at"),
+          edited.contains("pitest 'encoding': no PIT report at") &&
+          edited.contains("If that file is missing or empty, check the preceding error for a retained-log directory."),
       edited,
     )
+    assertFalse(reportDir.resolve("pitest.stderr.log").exists(), edited)
     // Nothing announced or counted a second run, and nothing says a report is a repeat.
     assertFalse(edited.contains("runs once more"), edited)
     assertFalse(edited.contains("PIT ran twice"), edited)
@@ -239,9 +241,11 @@ class HardeningEarlyMinionDeathRepeatFunctionalTest : HardeningToolExecFixture()
       output.contains("fixture: the PIT process could not be started") &&
           output.contains("pitest 'encoding': the plugin's one automatic repeat did not get as far as a " +
               "finished PIT process, so PIT ran once.") &&
-          output.contains("pitest 'encoding': no PIT report at"),
+          output.contains("pitest 'encoding': no PIT report at") &&
+          output.contains("If that file is missing or empty, check the preceding error for a retained-log directory."),
       output,
     )
+    assertEquals("", reportDir.resolve("pitest.stderr.log").readText(), output)
     // No marker, so nothing afterwards calls this two invalid attempts.
     assertFalse(marker.exists(), output)
     assertFalse(output.contains("This is already the plugin's one automatic repeat"), output)

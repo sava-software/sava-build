@@ -262,8 +262,9 @@ class HardeningRatchetEvidenceFunctionalTest : HardeningRatchetFunctionalFixture
           refused.contains("replaces the incomplete generated report") &&
           refused.contains("creates no persistent mutation-record debt") &&
           refused.contains("successful rerun does not diagnose the earlier failure's cause") &&
-          refused.contains("Diagnostics:") &&
-          refused.contains("~/.gradle/daemon/<version>/daemon-<pid>.out.log"),
+          refused.contains("Diagnostics: if PIT started in this build, its own log is ") &&
+          refused.contains("build/reports/pitest/encoding/pitest.stderr.log") &&
+          refused.contains("'Tests failing without mutation' failed with no mutant in place"),
       refused,
     )
   }

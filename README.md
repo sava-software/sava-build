@@ -760,6 +760,7 @@ policy and for every change to one:
 
    ```bash
    ./gradlew --no-configuration-cache check resolveVerificationTools
+   ./gradlew verificationKeyStatus
    ```
 
    Without the configuration cache: a reused entry resolves nothing, and so verifies nothing.
@@ -767,7 +768,7 @@ policy and for every change to one:
    each hardened project, resolves the PIT, ArcMutate and Jazzer artifacts that only the
    mutation and fuzz tasks resolve, so `check` covers them without a campaign; without it a
    repository first meets an unverified tool artifact at a mutation run or a fuzz
-   run. A repository with no hardened project runs `check` alone. ArcMutate is on that
+   run. A repository with no hardened project leaves it out. ArcMutate is on that
    classpath only where `arcmutate-licence.txt` is present, so run this step on a licensed
    machine, or the ArcMutate rule goes unexercised until a licensed `pitest<Suite>` gate
    refuses the bump. Run a standalone build's own tasks too (`./gradlew -p jmh jmhJar`, in
@@ -802,10 +803,9 @@ policy and for every change to one:
    lines and keyring blocks with it, and they come back only from git history. The second
    run is in addition to the first, which checks the class path every other build loads.
 
-   After a policy edit `verificationKeyStatus` runs beside this check
-   ([Key status](#key-status)): it asks the network, so `check` does not carry it. It reads
-   only the keys the policy still trusts, so a key that is about to lose its rule is looked
-   up before the edit (step 2's conversion).
+   `verificationKeyStatus` ([Key status](#key-status)) asks the network, so `check` does not
+   carry it. It reads only the keys the policy still trusts, so a key that is about to lose
+   its rule is looked up before the edit (step 2's conversion).
 
 2. A "Dependency verification failed" report names each refused artifact and the reason.
    A refusal that only the graph of an included sibling repository brings is the exception
@@ -884,9 +884,9 @@ policy and for every change to one:
         `GRADLE_USER_HOME` (step 4), with `GRADLE_RO_DEP_CACHE` unset as there, and with
         `-Dmaven.repo.local=<an empty directory>`, so
         that each file is one Gradle fetched and accepted under the key's own rule. A build
-        that declares the dependency-analysis plugin on demand runs both of step 1's
-        invocations in that one home, since only the one with `-PdependencyAudit` fetches
-        the plugin's chain. In that
+        that declares the dependency-analysis plugin on demand runs step 1's check both
+        without and with `-PdependencyAudit` in that one home, since only the run with it
+        fetches the plugin's chain. In that
         home the files Gradle checked are the ones with an `.asc` beside
         them; take `shasum -a 256` of each one the key signed (`gpg --list-packets` on the
         `.asc` prints the signature's key id, the last sixteen digits of the fingerprint the

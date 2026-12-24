@@ -1095,7 +1095,9 @@ The verify persists the sorted candidate **multiset** in the machine-local
 input identity, mutation-record bytes, and invocation. Replaying Verify against one
 report cannot advance it. Fresh gated debt breaks the sequence; candidate additions
 or removals warn with an exact multiset diff and restart at observation one. Re-measure
-with `-PnoMutationHistory` under the relevant solo/gate load. Two completed matching
+with `-PnoMutationHistory` under the relevant solo/gate load. Solo is `pitest<Suite>` run
+without `qualityGate`; gate is the same suite under `qualityGate`, in one invocation with
+`test` and the other suites. Neither asks for an idle machine. Two completed matching
 previews are a mechanical prerequisite, not proof of that unmodeled load context or
 of any row's removal criterion. `BaselinePrune` requires those two previews before it
 starts, then makes a distinct third fresh write-boundary observation and refuses if
@@ -2719,11 +2721,11 @@ still holds one complete run per suite from one Gradle invocation. Receipts from
 complete build output — including PIT minion stack traces — at
 `~/.gradle/daemon/<version>/daemon-<pid>.out.log`, even when the invoking
 shell piped everything to `/dev/null`. Read it before recording any failure
-as unexplained. The ratchet's missing-report failure prints this pointer, so
-the recipe no longer has to be rediscovered per repo. A failure that reproduces from a
-known precondition — a `clean` first, another task rewriting state while it runs — is a
-bug wearing a flake's clothing, so look for that precondition before recording a repeat
-as transient *(casebook: the recompile that only failed when another compile ran)*.
+as unexplained. The ratchet's missing-report failure names PIT's own log instead,
+`pitest.stderr.log` beside the report, which the suite's next attempt replaces. A failure
+that reproduces from a known precondition — a `clean` first, another task rewriting state
+while it runs — is a bug wearing a flake's clothing, so look for that precondition before
+recording a repeat as transient *(casebook: the recompile that only failed when another compile ran)*.
 
 ## Shared test scaffolding (generated)
 
