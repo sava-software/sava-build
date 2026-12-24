@@ -237,31 +237,33 @@ private fun runner(projectDir: File, vararg arguments: String): GradleRunner =
     .withArguments(*arguments, "-P$SAVA_BUILD_TEST_REPO_PROPERTY=${savaBuildTestRepo.absolutePath}", "--no-watch-fs")
 
 /**
- * The ':test' task supplies these; reading one straight into a non-null 'String' would
+ * Gradle's test tasks supply these; reading one straight into a non-null 'String' would
  * fail every test in the suite with a bare 'ExceptionInInitializerError' when the class
  * is initialized without them -- which is what running a test from the IDE's own JUnit
  * runner, rather than delegating to Gradle, does.
  */
 fun savaBuildTestProperty(name: String): String = System.getProperty(name)
-  ?: error("System property '$name' is not set; run the tests through Gradle (./gradlew test).")
+  ?: error("System property '$name' is not set; run the tests through Gradle (./gradlew test guideTest).")
 
-/** A dependency version supplied by ':test' from the Dependabot-visible version catalog. */
+/** A dependency version supplied by the test task from the Dependabot-visible version catalog. */
 fun savaBuildTestVersion(alias: String): String = savaBuildTestProperty("savaBuild.fixtureVersion.$alias")
 
 /**
  * A repository file, or a directory read whole, that a test reads, by its path under the checkout.
- * The ':test' task declares the paths it passes in 'savaBuild.rootFiles' as inputs
- * (rootFilesReadByTests in build.gradle.kts), sources included, since a test asserting over source
- * text needs the text as an input and not only the classes compiled from it; so an edit under one
- * re-runs the tests, and a path that is neither declared nor under a declared directory is refused
- * here rather than read, since the task would stay up to date after the very edit such a read
- * checks for. RootFileReadsTest holds every read to this function.
+ * The ':test' and ':guideTest' tasks declare the paths they pass in 'savaBuild.rootFiles' as inputs
+ * (rootFilesReadByTests and guidesReadByTests in build.gradle.kts), sources included, since a test
+ * asserting over source text needs the text as an input and not only the classes compiled from it;
+ * so an edit under one re-runs the tests that may read it, and a path that is neither declared nor
+ * under a declared directory is refused here rather than read, since the task would stay up to date
+ * after the very edit such a read checks for. RootFileReadsTest holds every read to this function.
  */
 fun savaBuildRootFile(path: String): File {
   val declared = savaBuildTestProperty("savaBuild.rootFiles").split(',')
   require(declared.any { it == path || path.startsWith("$it/") }) {
     "$path is not among the files build.gradle.kts declares the tests read through the root " +
-      "(rootFilesReadByTests, declared: $declared): add it there, or :test stays up to date when it changes"
+      "(declared for this task: $declared): add it to the task's list (guidesReadByTests for a class tagged " +
+      "'guides', rootFilesReadByTests for any other), or the task stays up to date when it changes; " +
+      "a class that reads a guide takes the tag instead"
   }
   return File(savaBuildTestProperty("savaBuild.root"), path)
 }

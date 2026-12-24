@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -17,6 +18,7 @@ import java.io.File
  * reuses the other's configuration. A project script that configures the analysis has to compile
  * in both, which the typed block does not and the README's withPlugin spelling does.
  */
+@Tag("guides")
 class DependencyAnalysisOnDemandFunctionalTest {
 
   @TempDir

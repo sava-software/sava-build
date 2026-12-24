@@ -3,8 +3,8 @@ import org.junit.jupiter.api.Test
 
 /**
  * Every read of a repository file in the tests goes through savaBuildRootFile, which holds the
- * read to the paths build.gradle.kts declares as inputs of ':test' (rootFilesReadByTests), the
- * sources a test asserts over among them. A text check, like TestKitRunnerArgumentsTest, over
+ * read to the paths build.gradle.kts declares as inputs of the task that runs the test
+ * (rootFilesReadByTests, or guidesReadByTests), the sources a test asserts over among them. A text check, like TestKitRunnerArgumentsTest, over
  * the test sources, which are declared too: the root property is read in no file but the one
  * declaring that function, and no bare `File("...")` or `Path("...")`, nor a `Files` read of a
  * bare `Path.of("...")`, names a relative path, which the test task's working directory, the

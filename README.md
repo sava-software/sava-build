@@ -1483,6 +1483,10 @@ counts on a particular machine, force just the test task to execute with, for ex
 `./gradlew test --rerun -PsavaBuildTestForks=4`; compare with the default two workers using
 the same warm caches. Extra workers also need extra TestKit daemons and memory.
 
+The plugin's tests that read `README.md`, `HARDENING.md` or `HARDENING_CASEBOOK.md` carry the
+JUnit tag `guides` and run in `guideTest`, so an edit to a guide leaves `test` up to date. An edit to
+`HARDENING.md`'s agent instructions template still runs both: the plugin carries that text.
+
 The plugin check workflows cache TestKit's separate dependency and compiled-script caches
 under `build/tmp/test/work/.gradle-test-kit/caches`, in addition to the outer build's
 `setup-gradle` cache. Only successful main builds save TestKit caches; PRs restore them.
@@ -1653,7 +1657,8 @@ an ignored key no block holds, a list line whose rule is gone, or a header note 
 no rule trusts.
 Validate once with the fixtures' caches emptied, since a warm cache hides parent POMs:
 `rm -rf build/tmp/test/work/.gradle-test-kit build/fixture-verification`, then
-`./gradlew test --rerun`; without `--rerun` the test task is up to date and resolves nothing.
+`./gradlew test --rerun guideTest --rerun`; without `--rerun` a test task is up to date and
+resolves nothing.
 
 `verificationKeyStatus` reads only the settings directory's policy, so it never sees this
 one. Its keys other than the three old Apache keys are in sava's or ravina's policy, so a

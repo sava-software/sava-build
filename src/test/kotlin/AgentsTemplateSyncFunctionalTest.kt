@@ -2,6 +2,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -11,6 +12,7 @@ import java.io.File
  * from this checkout's HARDENING.md, unquoted, between its two boundary comments, and
  * nothing in 'check' depends on a consumer's copy of it.
  */
+@Tag("guides")
 class AgentsTemplateSyncFunctionalTest {
 
   private companion object {

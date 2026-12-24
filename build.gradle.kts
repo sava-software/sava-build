@@ -455,9 +455,14 @@ fun Test.declareReads(property: String, paths: List<String>) {
   }
 }
 
+// :guideTest, through savaBuildRootFile: the guides, which many commits change without touching
+// what the other tests check, so their readers run in a task of their own and an edit to a guide
+// leaves :test up to date. A class that reads one carries the tag; without it the read is refused,
+// since :test does not declare the guides.
+val guidesTag = "guides"
+val guidesReadByTests = listOf("HARDENING.md", "README.md", "HARDENING_CASEBOOK.md")
+
 // :test, through savaBuildRootFile.
-//  HARDENING.md: AgentsTemplateSyncFunctionalTest (the agent instructions template section) and
-//    HardeningDocumentationBoundaryTest, which reads README.md and HARDENING_CASEBOOK.md with it.
 //  arcmutate-licence.txt: ArcMutateLicenceTest; the repository intentionally carries the public,
 //    package-scoped OSS certificate, and the test ensures no private subscription URL sits beside it.
 //  tools/local-fuzz.sh: LocalRepoNoticeFunctionalTest, the resolution notice's needle.
@@ -465,9 +470,6 @@ fun Test.declareReads(property: String, paths: List<String>) {
 //  src/test: TestKitRunnerArgumentsTest, over every source file of the test source set wherever
 //    it sits, and RootFileReadsTest, over src/test/kotlin.
 val rootFilesReadByTests = listOf(
-  "HARDENING.md",
-  "README.md",
-  "HARDENING_CASEBOOK.md",
   "arcmutate-licence.txt",
   localFuzzScriptPath,
   "src/main/kotlin/software.sava.build.feature.hardening.gradle.kts",
@@ -495,8 +497,8 @@ val guardFilesReadByTests = listOf(
   "src/guardTest/kotlin"
 )
 
-tasks.test {
-  useJUnitPlatform()
+// What the two tasks over src/test share: everything but the tests they pick and the files those read.
+fun Test.runFixtureTests(rootFiles: List<String>) {
   fixtureVersions.forEach { (alias, version) ->
     systemProperty("savaBuild.fixtureVersion.$alias", version)
   }
@@ -529,6 +531,9 @@ tasks.test {
       // test publication, and the Gradle user home of the fixtures that run offline. Under the
       // build directory, which git ignores and 'clean' removes.
       fixtureVerificationDir = layout.buildDirectory.dir("fixture-verification")
+      // One TestKit home for both tasks, where Gradle puts :test's by default and the workflows
+      // cache it: a second one would download and compile the same again.
+      testKitDir = layout.buildDirectory.dir("tmp/test/work/.gradle-test-kit")
       testRepoVersion = savaTestRepoVersion
       // The Java 21 floor as the compile tasks hold it, for PluginJavaFloorTest: javac's release
       // and kotlinc's JVM target and free arguments, read from the tasks' options rather than from
@@ -544,13 +549,30 @@ tasks.test {
         .map { args -> args.filter { it.startsWith("-Xjdk-release=") } }
     }
   )
-  declareReads("savaBuild.rootFiles", rootFilesReadByTests)
+  declareReads("savaBuild.rootFiles", rootFiles)
+}
+
+tasks.test {
+  useJUnitPlatform { excludeTags(guidesTag) }
+  runFixtureTests(rootFilesReadByTests)
   // VerificationPolicySelfTest discovers this checkout's standalone builds from its child
   // directories' settings scripts, so their set is an input: a new one re-runs the test.
   inputs.files(fileTree(layout.projectDirectory) { include("*/settings.gradle", "*/settings.gradle.kts") })
     .withPropertyName("savaBuild.childSettingsScripts")
     .withPathSensitivity(PathSensitivity.RELATIVE)
 }
+
+val guideTestTask = tasks.register<Test>("guideTest") {
+  description = "Runs the tests that read the guides (README.md, HARDENING.md, HARDENING_CASEBOOK.md)."
+  group = "verification"
+  testClassesDirs = sourceSets.test.get().output.classesDirs
+  classpath = sourceSets.test.get().runtimeClasspath
+  useJUnitPlatform { includeTags(guidesTag) }
+  runFixtureTests(guidesReadByTests)
+  // Never beside :test: each would bring its own TestKit daemons, and their memory.
+  mustRunAfter(tasks.test)
+}
+tasks.check { dependsOn(guideTestTask) }
 
 // The composite actions under .github/actions carry Java programs: a composite action runs
 // without a build, which rules out Kotlin and this plugin's jar, so each action compiles its
@@ -661,6 +683,9 @@ abstract class SavaBuildTestArguments : CommandLineArgumentProvider {
   @get:Internal
   abstract val fixtureVerificationDir: DirectoryProperty
 
+  @get:Internal
+  abstract val testKitDir: DirectoryProperty
+
   @get:Input
   abstract val javaRelease: Property<Int>
 
@@ -673,6 +698,7 @@ abstract class SavaBuildTestArguments : CommandLineArgumentProvider {
   override fun asArguments(): Iterable<String> = listOf(
     "-DsavaBuild.testRepo=${testRepoDir.get().asFile.absolutePath}",
     "-DsavaBuild.fixtureVerificationDir=${fixtureVerificationDir.get().asFile.absolutePath}",
+    "-Dorg.gradle.testkit.dir=${testKitDir.get().asFile.absolutePath}",
     "-DsavaBuild.testRepo.version=${testRepoVersion.get()}",
     "-DsavaBuild.javaRelease=${javaRelease.get()}",
     "-DsavaBuild.kotlinJvmTarget=${kotlinJvmTarget.get()}",

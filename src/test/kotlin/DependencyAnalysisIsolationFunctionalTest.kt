@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -21,6 +22,7 @@ import java.io.File
  * project's own build script does not reach it. The on-demand form and the project-script
  * spellings are DependencyAnalysisOnDemandFunctionalTest's.
  */
+@Tag("guides")
 class DependencyAnalysisIsolationFunctionalTest {
 
   @TempDir
