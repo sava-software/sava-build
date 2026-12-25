@@ -233,7 +233,7 @@ private fun primeOwnPolicyFixtures() = synchronized(ownPolicyFixturesPrimed) {
  * start of each build.
  */
 private fun runner(projectDir: File, vararg arguments: String): GradleRunner =
-  GradleRunner.create().withProjectDir(projectDir)
+  GradleRunner.create().withProjectDir(projectDir).withTestKitDir(FixtureVerification.testKitHome)
     .withArguments(*arguments, "-P$SAVA_BUILD_TEST_REPO_PROPERTY=${savaBuildTestRepo.absolutePath}", "--no-watch-fs")
 
 /**

@@ -244,13 +244,15 @@ class FixtureVerificationFunctionalTest {
 
   @Test
   fun `a fixture outside the fixture policy runs in a Gradle user home of its own, where it cannot fetch what no strict build resolved`() {
-    // A strict fixture resolves the module, so TestKit's shared Gradle user home holds it.
+    // A strict fixture resolves the module, so this test JVM's TestKit home holds it.
     writeFixture("net.sf.jopt-simple:jopt-simple:5.0.4")
-    assertTrue(runner().build().output.contains("RESOLVED jopt-simple-5.0.4.jar"))
+    File(fixtureDir, "settings.gradle.kts").appendText("println(\"GRADLE_USER_HOME=\" + gradle.gradleUserHomeDir)\n")
+    val strict = runner().build()
+    assertTrue(strict.output.contains("GRADLE_USER_HOME=${FixtureVerification.testKitHome.absolutePath}\n"), strict.output)
+    assertTrue(strict.output.contains("RESOLVED jopt-simple-5.0.4.jar"))
     // An own-policy fixture does not look there. It runs offline in its own Gradle user home,
     // which only the strict primer downloads into, and the primer never asked for this module.
     withoutFixturePolicy()
-    File(fixtureDir, "settings.gradle.kts").appendText("println(\"GRADLE_USER_HOME=\" + gradle.gradleUserHomeDir)\n")
     val result = savaBuildRunnerWithOwnPolicy(fixtureDir, "resolveProbe", "--stacktrace").buildAndFail()
     assertTrue(result.output.contains("GRADLE_USER_HOME=${FixtureVerification.ownPolicyGradleHome.absolutePath}\n"), result.output)
     assertTrue(result.output.contains("net.sf.jopt-simple:jopt-simple:5.0.4"), result.output)

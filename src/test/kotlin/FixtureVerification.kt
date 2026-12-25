@@ -95,7 +95,7 @@ object FixtureVerification {
 
   /**
    * The path a server that signs what it serves puts before every other, a new one for each server.
-   * Gradle caches by URL in the TestKit home that every run shares, and the system hands a port out
+   * Gradle caches by URL in a TestKit home that later runs reuse, and the system hands a port out
    * again sooner or later: without this, a run then gets a signature by an earlier run's key.
    */
   fun serverRoot(): String = "/" + UUID.randomUUID()
@@ -121,6 +121,28 @@ object FixtureVerification {
 
   private var slotLock: FileLock? = null
 
+  /** A number no other test JVM of this checkout holds: claimed by a file lock for the life of this one. */
+  private val slot: Int by lazy {
+    val base = File(workDirectory, "repository").apply { mkdirs() }
+    for (n in 0 until 64) {
+      val channel = FileChannel.open(base.resolve("slot-$n.lock").toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE)
+      val lock = runCatching { channel.tryLock() }.getOrNull()
+      if (lock != null) {
+        slotLock = lock
+        return@lazy n
+      }
+      channel.close()
+    }
+    error("no free slot for this test JVM under $base")
+  }
+
+  /**
+   * The Gradle user home of this test JVM's fixtures, but for those that run in [ownPolicyGradleHome].
+   * Each test JVM has its own: builds that share a home queue for the locks on its caches, and then
+   * more test JVMs gain nothing.
+   */
+  val testKitHome: File get() = File(savaBuildTestProperty("org.gradle.testkit.dir"), "slot-$slot")
+
   /** The build's directory for what this object keeps outside the fixtures. */
   private val workDirectory: File get() = File(savaBuildTestProperty("savaBuild.fixtureVerificationDir"))
 
@@ -137,29 +159,17 @@ object FixtureVerification {
 
   /**
    * A signed copy of the plugin's test publication, which every fixture resolves the plugin from.
-   * It is one of a few numbered directories under the build directory, claimed by a file lock
-   * for the life of this JVM, so that the test JVMs of one run, each with a key of its own, never
+   * It is in this JVM's [slot], so that the test JVMs of one run, each with a key of its own, never
    * write the same copy. Settings scripts name it through a Gradle property, not by its path
    * ([savaBuildPluginManagement]).
    */
   val pluginRepository: File by lazy {
-    val base = File(workDirectory, "repository").apply { mkdirs() }
-    val slot = generateSequence(0) { it + 1 }.take(64).firstNotNullOfOrNull { n ->
-      val channel = FileChannel.open(base.resolve("slot-$n.lock").toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE)
-      val lock = runCatching { channel.tryLock() }.getOrNull()
-      if (lock == null) {
-        channel.close()
-        null
-      } else {
-        slotLock = lock
-        base.resolve("slot-$n")
-      }
-    } ?: error("no free slot for a signed copy of the test publication under $base")
-    slot.deleteRecursively()
+    val copy = File(workDirectory, "repository/slot-$slot")
+    copy.deleteRecursively()
     val published = File(savaBuildTestProperty("savaBuild.testRepo"))
-    check(published.copyRecursively(slot)) { "failed to copy the test publication from $published to $slot" }
-    signRepository(slot)
-    slot
+    check(published.copyRecursively(copy)) { "failed to copy the test publication from $published to $copy" }
+    signRepository(copy)
+    copy
   }
 
   /**

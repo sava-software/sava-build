@@ -531,8 +531,8 @@ fun Test.runFixtureTests(rootFiles: List<String>) {
       // test publication, and the Gradle user home of the fixtures that run offline. Under the
       // build directory, which git ignores and 'clean' removes.
       fixtureVerificationDir = layout.buildDirectory.dir("fixture-verification")
-      // One TestKit home for both tasks, where Gradle puts :test's by default and the workflows
-      // cache it: a second one would download and compile the same again.
+      // Holds the TestKit homes of both tasks, one for each test JVM (FixtureVerification.testKitHome),
+      // where the workflows cache them.
       testKitDir = layout.buildDirectory.dir("tmp/test/work/.gradle-test-kit")
       testRepoVersion = savaTestRepoVersion
       // The Java 21 floor as the compile tasks hold it, for PluginJavaFloorTest: javac's release

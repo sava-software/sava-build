@@ -27,18 +27,18 @@ jobs:
         with:
           website: ${{ vars.JDK_SRC }}
           release: ${{ vars.GRADLE_JAVA_VERSION }}
-      # TestKit has a separate Gradle home under the test worker directory.
+      # Each test JVM has a TestKit Gradle home of its own under the test worker directory.
       # Match files only: tar would recursively include excluded children if a
       # parent directory were in the manifest. Keep keys, locks and task outputs out.
       - name: Restore TestKit caches
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            build/tmp/test/work/.gradle-test-kit/caches/**/*
-            !build/tmp/test/work/.gradle-test-kit/caches/**/
-            !build/tmp/test/work/.gradle-test-kit/caches/**/*.lock
-            !build/tmp/test/work/.gradle-test-kit/caches/**/cc-keystore/**
-            !build/tmp/test/work/.gradle-test-kit/caches/**/build-cache-*/**
+            build/tmp/test/work/.gradle-test-kit/slot-*/caches/**/*
+            !build/tmp/test/work/.gradle-test-kit/slot-*/caches/**/
+            !build/tmp/test/work/.gradle-test-kit/slot-*/caches/**/*.lock
+            !build/tmp/test/work/.gradle-test-kit/slot-*/caches/**/cc-keystore/**
+            !build/tmp/test/work/.gradle-test-kit/slot-*/caches/**/build-cache-*/**
           key: testkit-v1-${{ runner.os }}-${{ runner.arch }}-jdk${{ vars.GRADLE_JAVA_VERSION }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-${{ github.sha }}
           restore-keys: |
             testkit-v1-${{ runner.os }}-${{ runner.arch }}-jdk${{ vars.GRADLE_JAVA_VERSION }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-

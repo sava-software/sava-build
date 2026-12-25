@@ -1480,15 +1480,16 @@ checkout. Tests use fresh fixture directories and two workers by default, and ea
 verifies what it downloads ([The fixtures' verification policy](#the-fixtures-verification-policy)).
 The larger functional suites are split by feature so both workers can stay busy. To compare worker
 counts on a particular machine, force just the test task to execute with, for example,
-`./gradlew test --rerun -PsavaBuildTestForks=4`; compare with the default two workers using
-the same warm caches. Extra workers also need extra TestKit daemons and memory.
+`./gradlew test --rerun -PsavaBuildTestForks=4`. Each worker has a Gradle home of its own, so
+extra workers need extra TestKit daemons, memory and disk, and download more on a cold start:
+run each count once to fill its homes before comparing the times.
 
 The plugin's tests that read `README.md`, `HARDENING.md` or `HARDENING_CASEBOOK.md` carry the
 JUnit tag `guides` and run in `guideTest`, so an edit to a guide leaves `test` up to date. An edit to
 `HARDENING.md`'s agent instructions template still runs both: the plugin carries that text.
 
 The plugin check workflows cache TestKit's separate dependency and compiled-script caches
-under `build/tmp/test/work/.gradle-test-kit/caches`, in addition to the outer build's
+under `build/tmp/test/work/.gradle-test-kit/slot-*/caches`, in addition to the outer build's
 `setup-gradle` cache. Only successful main builds save TestKit caches; PRs restore them.
 Fixture outputs, daemon state, file locks, and configuration-cache encryption keys are
 not retained. `check` also runs the local fuzz runner's syntax check and self-test, and
@@ -1576,9 +1577,10 @@ tooling changes.
 
 A TestKit fixture is a build of its own, rooted in its own directory, and Gradle reads a
 verification policy only from the root build's `gradle/` directory, so this repository's
-policy does not reach what a fixture downloads into TestKit's Gradle user home, which the
-fixtures share. Every fixture but the few named below runs under a second, test-only policy
-instead, [src/test/resources/fixture-policy](src/test/resources/fixture-policy).
+policy does not reach what a fixture downloads into its TestKit Gradle user home, which it
+shares with other fixtures. Every fixture but the few named below runs under a second,
+test-only policy instead,
+[src/test/resources/fixture-policy](src/test/resources/fixture-policy).
 `FixtureVerification` installs its three files and the `strict` declaration when a fixture is
 set up. `savaBuildRunner` refuses a fixture without them, when the runner is made and again
 when it runs, passes `--dependency-verification strict` itself, and takes only the options it
