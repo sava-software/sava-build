@@ -2536,6 +2536,16 @@ no bind conflict, just wrong answers that only reproduce under parallel
 module runs *(casebook: cross-talk on ::1)*. A failure that appears only in
 parallel runs is an isolation bug to chase before it is a regression.
 
+**`@AfterAll` removes what `@BeforeAll` added, and never closes what a static
+initializer created.** PIT launches each test by its own id in a JVM it reuses
+across mutants, so both methods run once per test launch, not once per class. A
+log handler that is never removed piles up until a covering test times out, and
+a closed `static final` executor stays closed. A test broken this way fails or
+times out whatever the mutant does, and PIT records the mutant as detected.
+`check` and PIT's coverage phase stay green, because each runs the class in one
+launch. When a timeout moves to a different mutant in each run, look for this
+before blaming load.
+
 **A flaky harness is worse than recorded debt.** A sleep-ordered or
 spin-waiting test that kills a mutant *most of the time* puts the ratchet
 back into the state this document exists to prevent. If the interleaving
@@ -2579,9 +2589,8 @@ could masquerade as mutant flapping. With an arcmutate licence active it refuses
 to run without `-PnoMutationHistory` — assisted runs agree by construction.
 Know what a green converge proves: both rounds run in the same serialized mode,
 so zero flips demonstrates run-to-run determinism only — solo-vs-`qualityGate` load
-flips are exactly what it cannot see. `TIMED_OUT` flapping appears between a
-quiet run and a loaded one, never between two quiet runs, so two quiet runs
-agreeing proves the weaker thing.
+flips are exactly what it cannot see. `TIMED_OUT` flapping mostly appears between
+a quiet run and a loaded one, so two quiet runs agreeing proves the weaker thing.
 
 The mode comparison is scripted too. `pitestModeSnapshot -PpitestMode=<label>`
 stashes the current reports under a label and **clears them** — not
