@@ -149,7 +149,8 @@ class HardeningDocumentationBoundaryTest {
           compactHardening.contains("For a killed mutant PIT's report names only the first test that caught it in that run") &&
           compactHardening.contains("| Before a release. Only `hardeningCertify` may be left until after the release") &&
           compactHardening.contains("`hardeningCertify` on every module, run locally; `verificationKeyStatus` from the root") &&
-          compactHardening.contains("Elsewhere it is optional. It never holds a push.") &&
+          compactHardening.contains("Elsewhere it is optional. No push waits for the run. A mutant it listed on a line the change wrote or fixed is answered in that change: killed, refactored away, or named to the reviewer with the reason it stays.") &&
+          compactHardening.contains("Name each new acceptance reason, and the rows it covers, to the change's reviewer") &&
           compactHardening.contains("Both gates are local runs, and no workflow runs a mutation suite, to gate or only to report: CI on a push stays on `check`") &&
           compactHardening.contains("the release waits for the gate to pass, a suite it finds red being fixed first, unless the repository's notes say that only its owner consumes what it releases") &&
           compactHardening.contains("There the owner decides at each release whether it waits, and a failure the gate finds after the release is fixed in a patch release") &&
@@ -176,10 +177,11 @@ class HardeningDocumentationBoundaryTest {
           template.contains("which must pass first unless this repo's notes say only its owner consumes its releases; the owner may then release first, and a failure gets a patch release") &&
           template.contains("every `pitest<Suite>` once with `-PnoMutationHistory` before the push of a sava-build bump, unless the reachability rule in sava-build's HARDENING.md (Lifecycle) says the bump owes none; a suite that run finds red is fixed before the push, whichever change left it red") &&
           template.contains("A change a gate forced goes back through review as a delta and owes the gate again for the suites it can reach") &&
-          template.contains("is a tool for writing tests: read it for what that suite's tests miss in the code just written or fixed") &&
-          template.contains("it is an untested line. A scoped run lists accepted mutants too.") &&
+          template.contains("shows what that suite's tests miss in the code just written or fixed") &&
+          template.contains("accept it with a written reason in `config/pitest/README.md` and a family label on the row. Name each new reason, and the rows it covers, to the reviewer.") &&
+          template.contains("A record change needs an unscoped `-PnoMutationHistory` run") &&
           template.contains("locates sava-build's HARDENING.md, which argues every rule above and lists what a release owes") &&
-          template.contains("It is expected after writing or rewriting logic whose wrong answer is silent, and after a bug fix to see what they miss in the fix; elsewhere it is optional. It never holds a push.") &&
+          template.contains("It is expected after writing or rewriting logic whose wrong answer is silent, and after a bug fix; elsewhere it is optional. No push waits for it, but a mutant it listed on a line the change wrote or fixed is answered in that change: killed, refactored away, or named to the reviewer with the reason it stays.") &&
           template.contains("it keeps its report while only recompiled Java sources changed") &&
           template.contains("proves that suite is owed nothing") &&
           template.contains("`# line` tags are review metadata that belong to their row"),

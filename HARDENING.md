@@ -56,7 +56,7 @@ owes — not habit in either direction:
 | When | Command | What it proves |
 |---|---|---|
 | While working, up to and including the push | the module's `test` (or `--tests` for the touched classes); the project's `check` before the push | The change works. Unless it is a plugin upgrade's (two rows down), a push owes no `pitest<Suite>`, no `qualityGate` and no record upkeep, and a suite that is already red does not hold it. |
-| While working: expected after writing or rewriting logic whose wrong answer is silent and after a bug fix, optional elsewhere (below) | `pitest<Suite> -PmutateOnly=<class-globs> -PnoMutationHistory` over the classes being worked on | What that suite's tests do not catch yet in the code just written or fixed. The answer is tests. The run never holds a push; it skips the ratchet, so its listing also holds the mutants the record already accepts, marked by key, and it supports no record decision. |
+| While working: expected after writing or rewriting logic whose wrong answer is silent and after a bug fix, optional elsewhere (below) | `pitest<Suite> -PmutateOnly=<class-globs> -PnoMutationHistory` over the classes being worked on | What that suite's tests do not catch yet in the code just written or fixed. The answer is tests, in the same change (below). No push waits for the run; it skips the ratchet, so its listing also holds the mutants the record already accepts, marked by key, and it supports no record decision. |
 | Before the push of a plugin upgrade, unless the files that changed between the two pins touch neither the PIT task nor what PIT is given (the reachability rule below) | every `pitest<Suite>` of every hardened project, once, with `-PnoMutationHistory` | Every suite passes under the new plugin. One that run finds red is fixed before the push, whichever change left it red. |
 | Before a release. Only `hardeningCertify` may be left until after the release, and only where the repository's notes say that only its owner consumes its releases and the owner so decides (below) | `hardeningCertify` on every module, run locally; `verificationKeyStatus` from the root where a dependency verification policy is committed; an explicit local `fuzzAll -PmaxFuzzTime=<seconds> -PmaxParallelFuzzTargets=<count>` campaign when fuzz targets exist; JMH A/B vs the previous release where the project has a benchmarked performance contract | Every mutation result was freshly observed and provenance-bound; no key the policy trusts has been revoked (README, Key status); nothing regressed anywhere; configured fuzz boundaries did not crash; applicable performance contracts did not regress. |
 
@@ -373,8 +373,10 @@ that run, because PIT stops at the first kill, and no mutant has to be the bug
 that was fixed. The run
 therefore cannot show that the new test pins the fix; the regression test
 that failed against the unfixed code shows that (below, a mutant is a
-question, not a specification). Elsewhere it is optional. It never holds a
-push. That run
+question, not a specification). Elsewhere it is optional. No push waits for the
+run. A mutant it listed on a line the change wrote or fixed is answered in that
+change: killed, refactored away, or named to the reviewer with the reason it
+stays. The run
 skips the ratchet and every writer refuses its report, so it settles nothing
 about the record. A change a gate forces goes back through review as a delta,
 and that delta owes the gate again by the same reachability rule; a direct
@@ -677,7 +679,8 @@ mutant has exactly three legal outcomes:
    — additions **and removals** — is intentional. Acceptance
    may mean observable equivalence, a proved structural `NO_COVERAGE` trap, or
    a specifically named deterministic-harness limit; it never means merely
-   "hard to test".
+   "hard to test". Name each new acceptance reason, and the rows it covers, to the
+   change's reviewer.
 
 **A mutant is a question, not a specification.** Before writing a killing test,
 state the intended behavior and identify an oracle independent of the current
@@ -2879,26 +2882,26 @@ the task prints it unquoted between `<!-- hardening-template block:start -->` an
 >   sources changed and every recompiled class is byte-identical, which proves that suite is
 >   owed nothing; a refusal names its cause and proves nothing by itself.
 > - A scoped mutation run, `pitest<Suite> -PmutateOnly=<class-globs> -PnoMutationHistory`
->   over the classes being worked on, is a tool for writing tests: read it for what that
->   suite's tests miss in the code just written or fixed. It is expected after writing or
->   rewriting logic whose wrong answer is silent, and after a bug fix to see what they miss
->   in the fix; elsewhere it is optional. It never holds a push. Before any record decision,
->   re-run unscoped with `-PnoMutationHistory`: scoped and `[history]` reports support none.
-> - An unkilled mutant has three outcomes: kill it with a test that asserts the
->   property it breaks, refactor it out of existence, or accept it with a written
->   reason in `config/pitest/README.md` and a family label on the row. Refreshes seed
->   rows `# untriaged`; triage replaces that label. Never accept a `NO_COVERAGE`
->   mutant as equivalent; it is an untested line. A scoped run lists accepted mutants too.
+>   over the classes being worked on, shows what that suite's tests miss in the code just
+>   written or fixed. It is expected after writing or rewriting logic whose wrong answer is
+>   silent, and after a bug fix; elsewhere it is optional. No push waits for it, but a mutant
+>   it listed on a line the change wrote or fixed is answered in that change: killed,
+>   refactored away, or named to the reviewer with the reason it stays.
+> - An unkilled mutant has three outcomes: kill it with a test that asserts the property it
+>   breaks, refactor it out of existence, or accept it with a written reason in
+>   `config/pitest/README.md` and a family label on the row. Name each new reason, and the
+>   rows it covers, to the reviewer. Refreshes seed `# untriaged`; triage replaces it. Never
+>   accept a `NO_COVERAGE` mutant as equivalent; it is an untested line.
 > - A mutant is a question, not a specification. State the intended property and an
 >   oracle independent of the implementation before writing the killing test. If they
 >   contradict current behaviour, prove the bug with a failing regression test first,
 >   then fix production; never lock a bug in with a passing assertion.
 > - Write records only through the installed writer tasks: `BaselineUnion` adds reviewed
->   rows, `BaselineRetag` refreshes `# line` metadata, `BaselinePrune` deletes only after
->   two matching fresh history-free previews, `BaselineUpdate` is for a first seed or a
->   reviewed complete rewrite, and `pitest<Suite>BaselineRebase` follows a PIT,
->   PIT-plugin/tool-artifact, ArcMutate-base, or certificate change. Never hand-edit
->   baseline rows or provenance stamps.
+>   rows, `BaselineRetag` refreshes `# line` metadata, `BaselinePrune` deletes only after two
+>   matching fresh history-free previews, `BaselineUpdate` is for a first seed or a reviewed
+>   complete rewrite, and `pitest<Suite>BaselineRebase` follows a PIT,
+>   PIT-plugin/tool-artifact, ArcMutate-base, or certificate change. Never hand-edit baseline
+>   rows or provenance stamps. A record change needs an unscoped `-PnoMutationHistory` run.
 > - Baseline keys are line-less (`class,method,mutator,STATUS`); `# line` tags are review
 >   metadata that belong to their row: a hand edit is a hand-edited row. Identical rows are
 >   sibling mutants and the comparison is a multiset: never hand-dedupe.
