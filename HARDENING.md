@@ -670,7 +670,10 @@ mutant has exactly three legal outcomes:
    mutant breaks over restating the implementation: position after a skip,
    exact error text, allocation bounds — not "the code does what the code
    does".
-2. **Refactor** — restructure so the mutant cannot exist.
+2. **Refactor** — restructure so the mutant cannot exist. No test caught the
+   mutant, so passing tests do not show that the behaviour stayed the same. Name
+   to the change's reviewer what could now behave differently, and how you
+   checked.
 3. **Accept it knowingly** — record the reason in the repo's
    `config/pitest/README.md`. For an existing baseline, run
    `pitest<Suite>BaselineUnion`: it appends the new rows as `# untriaged` without
@@ -2899,8 +2902,9 @@ the task prints it unquoted between `<!-- hardening-template block:start -->` an
 > - An unkilled mutant has three outcomes: kill it with a test that asserts the property it
 >   breaks, refactor it out of existence, or accept it with a written reason in
 >   `config/pitest/README.md` and a family label on the row. Name each new reason, and the
->   rows it covers, to the reviewer. Refreshes seed `# untriaged`; triage replaces it. Never
->   accept a `NO_COVERAGE` mutant as equivalent; it is an untested line.
+>   rows it covers, to the reviewer. No test caught the mutant, so after a refactor also name
+>   what could behave differently and how you checked. Refreshes seed `# untriaged`; triage
+>   replaces it. Never accept a `NO_COVERAGE` mutant as equivalent; it is an untested line.
 > - A mutant is a question, not a specification. State the intended property and an
 >   oracle independent of the implementation before writing the killing test. If they
 >   contradict current behaviour, prove the bug with a failing regression test first,
@@ -2920,9 +2924,8 @@ the task prints it unquoted between `<!-- hardening-template block:start -->` an
 >   are not restated there; the measurements it cannot reconstruct are kept.
 > - A new `TIMED_OUT` mutant is a reviewer stop, never detection. Record it in
 >   `config/pitest/<suite>-timeouts.csv` with a cause and argue it in the README; only
->   `cause:liveness` certifies. A member whose coordinate has left the population is
->   removed by hand after one fresh history-free run with valid committed provenance
->   omits it; while provenance is invalid, repair or rebase it first.
+>   `cause:liveness` certifies. A member whose coordinate has left the population is removed
+>   by hand after one fresh history-free run with valid committed provenance omits it.
 > - Tests are deterministic: fixed seeds, no sleeps, a clock with a non-zero origin,
 >   stubs that return distinguishable non-default values, and the subject built inside
 >   the test body. Exclusions must cover the test source set, not a naming convention.

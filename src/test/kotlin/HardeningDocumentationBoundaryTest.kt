@@ -151,6 +151,7 @@ class HardeningDocumentationBoundaryTest {
           compactHardening.contains("`hardeningCertify` on every module, run locally; `verificationKeyStatus` from the root") &&
           compactHardening.contains("Elsewhere it is optional. No push waits for the run. A mutant it listed on a line the change wrote or fixed is answered in that change: killed, refactored away, or named to the reviewer with the reason it stays.") &&
           compactHardening.contains("Name each new acceptance reason, and the rows it covers, to the change's reviewer") &&
+          compactHardening.contains("No test caught the mutant, so passing tests do not show that the behaviour stayed the same. Name to the change's reviewer what could now behave differently, and how you checked.") &&
           compactHardening.contains("Both gates are local runs, and no workflow runs a mutation suite, to gate or only to report: CI on a push stays on `check`") &&
           compactHardening.contains("the release waits for the gate to pass, a suite it finds red being fixed first, unless the repository's notes say that only its owner consumes what it releases") &&
           compactHardening.contains("There the owner decides at each release whether it waits, and a failure the gate finds after the release is fixed in a patch release") &&
@@ -179,6 +180,7 @@ class HardeningDocumentationBoundaryTest {
           template.contains("A change a gate forced goes back through review as a delta and owes the gate again for the suites it can reach") &&
           template.contains("shows what that suite's tests miss in the code just written or fixed") &&
           template.contains("accept it with a written reason in `config/pitest/README.md` and a family label on the row. Name each new reason, and the rows it covers, to the reviewer.") &&
+          template.contains("No test caught the mutant, so after a refactor also name what could behave differently and how you checked.") &&
           template.contains("A record change needs an unscoped `-PnoMutationHistory` run") &&
           template.contains("locates sava-build's HARDENING.md, which argues every rule above and lists what a release owes") &&
           template.contains("It is expected after writing or rewriting logic whose wrong answer is silent, and after a bug fix; elsewhere it is optional. No push waits for it, but a mutant it listed on a line the change wrote or fixed is answered in that change: killed, refactored away, or named to the reviewer with the reason it stays.") &&
