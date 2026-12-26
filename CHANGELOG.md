@@ -1,5 +1,20 @@
 # Changelog
 
+## [21.8.16](https://github.com/sava-software/sava-build/compare/21.8.15...21.8.16) (2026-12-24)
+
+
+### Bug Fixes
+
+* **hardening:** point the missing-report error at PIT's own log ([72933e2](https://github.com/sava-software/sava-build/commit/72933e25a999f861fbc88c8e04d0c834b40570eb))
+* **jmh:** read an iteration JMH prints in the middle of a line ([395d0d4](https://github.com/sava-software/sava-build/commit/395d0d40a9ed85fc5682feb1b79cb237d83f6371))
+
+
+### Build System
+
+* **deps:** bump actions/create-github-app-token from 3.4.0 to 3.5.0 ([#196](https://github.com/sava-software/sava-build/issues/196)) ([a8ee14f](https://github.com/sava-software/sava-build/commit/a8ee14f07906d3b0c785d2dff592e9d418b3acfa))
+* **deps:** bump google-github-actions/auth ([#198](https://github.com/sava-software/sava-build/issues/198)) ([d92c52e](https://github.com/sava-software/sava-build/commit/d92c52e7edfaa642c36d88e5070a9e42fef01380))
+* **deps:** bump googleapis/release-please-action from 5.0.3 to 5.0.4 ([#197](https://github.com/sava-software/sava-build/issues/197)) ([ad6d1d3](https://github.com/sava-software/sava-build/commit/ad6d1d3290f00f257da7233381bd0ffff35f1de6))
+
 ## [21.8.15](https://github.com/sava-software/sava-build/compare/21.8.14...21.8.15) (2026-12-21)
 
 
